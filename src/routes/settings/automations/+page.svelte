@@ -192,7 +192,7 @@
 			id="ai-classify"
 			description={aiAvailable
 				? 'Classifies leftover bulk mail. Skipped when the model is unsure.'
-				: 'Needs the Workers AI binding. Heuristics and rules still run without it.'}
+				: 'Not available on this server. Cleanup still works using your rules.'}
 		>
 			{#snippet control()}
 				<input id="ai-classify" class="switch" type="checkbox" role="switch" bind:checked={aiClassify} disabled={busy || !weeklyCleanup} onchange={() => save()} />

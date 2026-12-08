@@ -4,6 +4,8 @@
 	import SettingRow from './settings/SettingRow.svelte';
 	import StatusBanner from './settings/StatusBanner.svelte';
 	import Icon from './Icon.svelte';
+	import { page } from '$app/stores';
+	const isAdmin = $derived(Boolean($page.data.user?.is_admin));
 	let enabled=$state(false),available=$state(false),loading=$state(true),busy=$state(false);
 	let remaining=$state(0),backfillAll=$state(false);
 	let error=$state(''),notice=$state(''),providerError=$state<string|null>(null);
@@ -52,12 +54,20 @@
 </script>
 
 {#if !loading && !available}
-	<StatusBanner title="Email analysis is unavailable">
-		The server has no SubQ API key. Add it as a Worker secret, then reload this page.
+	<StatusBanner title="Smart sorting isn't turned on">
+		{#if isAdmin}
+			For administrators: add the SubQ API key as a Worker secret (SUBQ_API_KEY), then reload this page.
+		{:else}
+			Your mail still works normally. Ask your administrator if you'd like it turned on.
+		{/if}
 	</StatusBanner>
 {:else if providerError}
 	<StatusBanner title="Analysis is paused">
-		{providerErrors[providerError] ?? 'SubQ is temporarily unavailable.'} Fix the cause, then retry. Processing resumes after the retry delay.
+		{#if isAdmin}
+			{providerErrors[providerError] ?? 'SubQ is temporarily unavailable.'} Fix the cause, then retry. Processing resumes after the retry delay.
+		{:else}
+			Smart sorting is taking a break. Your mail still arrives as normal, and sorting picks up again on its own.
+		{/if}
 	</StatusBanner>
 {/if}
 
