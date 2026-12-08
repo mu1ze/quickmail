@@ -4,6 +4,7 @@ import { saveDraft } from '$lib/server/mail-store';
 import { replaceDraftAttachments } from '$lib/server/attachments';
 import { validateAttachmentInputs } from '$lib/utils/attachment-input';
 import type { OutboundAttachmentInput } from '$lib/types';
+import { describeFailure } from '$lib/server/context';
 
 type DraftBody = {
 	id?: string;
@@ -53,9 +54,7 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 
 		return json({ ok: true, id });
 	} catch (error) {
-		return json(
-			{ error: error instanceof Error ? error.message : 'Could not save draft', ...(savedId ? { id: savedId } : {}) },
-			{ status: 400 }
-		);
+		const failure = describeFailure(error, { action: 'save_draft', userId: locals.user.id, requestId: locals.requestId }, 'Your draft could not be saved. Please try again in a moment.');
+		return json({ error: failure.message, ...(savedId ? { id: savedId } : {}) }, { status: failure.status });
 	}
 };

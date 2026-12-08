@@ -1,9 +1,8 @@
 import { authorizeMailAction, type MailAction } from '$lib/server/api-access';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import {
-	describeProviderError,
-	getEmailProvider,
-	statusForProviderError
+	describeFailure,
+	getEmailProvider
 } from '$lib/server/context';
 import {
 	deleteDraft,
@@ -163,7 +162,7 @@ export const POST: RequestHandler = async ({ params, request, locals, platform, 
 
 	const body = (await request.json()) as ReplyBody;
 	if (!body.text?.trim() && !body.html?.trim() && !body.attachments?.length) {
-		return json({ error: 'Message body is required' }, { status: 400 });
+		return json({ error: 'Write a message or attach a file before sending.' }, { status: 400 });
 	}
 
 	const subject = /^re:/i.test(original.subject) ? original.subject : `Re: ${original.subject}`;
@@ -216,9 +215,7 @@ export const POST: RequestHandler = async ({ params, request, locals, platform, 
 			...(warnings.length ? { warning: warnings.join(' ') } : {})
 		});
 	} catch (error) {
-		return json(
-			{ error: describeProviderError(error, 'Failed to send reply') },
-			{ status: statusForProviderError(error) }
-		);
+		const failure = describeFailure(error, { action: 'reply', userId: locals.user.id, requestId: locals.requestId }, 'Your reply could not be sent. Please try again in a moment.');
+		return json({ error: failure.message }, { status: failure.status });
 	}
 };

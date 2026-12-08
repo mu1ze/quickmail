@@ -2,6 +2,7 @@ import type { D1Database, R2Bucket } from '@cloudflare/workers-types';
 import type { EmailAttachmentMeta, OutboundAttachmentInput } from '$lib/types';
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_EMAIL } from './constants';
 import { validateAttachmentInputs } from '$lib/utils/attachment-input';
+import { UserInputError } from '$lib/errors';
 
 type StoredAttachmentRow = EmailAttachmentMeta & {
 	storage_key: string | null;
@@ -17,14 +18,14 @@ export async function insertAttachments(
 	validateAttachmentInputs(attachments);
 	if (attachments.length === 0) return;
 	if (attachments.length > MAX_ATTACHMENTS_PER_EMAIL) {
-		throw new Error(`Maximum ${MAX_ATTACHMENTS_PER_EMAIL} attachments allowed`);
+		throw new UserInputError(`Maximum ${MAX_ATTACHMENTS_PER_EMAIL} attachments allowed`);
 	}
 
 	for (const attachment of attachments) {
 		const bytes = base64ToBytes(attachment.content);
 		if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
 			const limitMb = MAX_ATTACHMENT_BYTES / (1024 * 1024);
-			throw new Error(`"${attachment.filename}" exceeds ${limitMb}MB limit`);
+			throw new UserInputError(`"${attachment.filename}" exceeds ${limitMb}MB limit`);
 		}
 
 		const id = crypto.randomUUID();
@@ -64,7 +65,7 @@ export async function insertAttachmentBytes(
 ): Promise<void> {
 	if (input.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
 		const limitMb = MAX_ATTACHMENT_BYTES / (1024 * 1024);
-		throw new Error(`"${input.filename}" exceeds ${limitMb}MB limit`);
+		throw new UserInputError(`"${input.filename}" exceeds ${limitMb}MB limit`);
 	}
 
 	const id = crypto.randomUUID();
@@ -190,7 +191,7 @@ export async function loadComposeAttachments(db: D1Database, bucket: R2Bucket, e
 	const result: OutboundAttachmentInput[] = [];
 	for (const file of files) {
 		const bytes = await readAttachmentBytes(bucket, file);
-		if (!bytes) throw new Error(`Could not load "${file.filename}". Please reopen this draft.`);
+		if (!bytes) throw new UserInputError(`Could not load "${file.filename}". Please reopen this draft.`);
 		let binary = '';
 		for (let offset = 0; offset < bytes.length; offset += 8192) {
 			binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
