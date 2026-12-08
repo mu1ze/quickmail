@@ -666,6 +666,7 @@
 					onToggle={() => toggleMessage(message.id)}
 					onTrashCode={!message.deleted_at ? () => trashCodeEmail(message.id) : undefined}
 					{actionBusy}
+					attachmentsMissing={data.attachmentsMissing.includes(message.id)}
 				/>
 			{/each}
 		</div>

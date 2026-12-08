@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { getEmailForUser, getReplyDraft, listThreadMessages } from '$lib/server/mail-store';
 import { loadComposeAttachments } from '$lib/server/attachments';
+import { listMissingAttachmentIds } from '$lib/server/inbound-ingest';
 import { listSignatures } from '$lib/server/email-signature';
 import { maybeRefreshThreadSummary, summaryModels } from '$lib/server/mail-summaries';
 import { resolveReplyFromAddress } from '$lib/server/outbox';
@@ -27,6 +28,7 @@ export const load: PageServerLoad = async ({ params, locals, platform }) => {
 	const latest = messages[messages.length - 1] ?? email;
 	const replyIdentity = await resolveReplyFromAddress(platform.env.DB, locals.user, latest);
 	const signatures = await listSignatures(platform.env.DB, locals.user.id);
+	const attachmentsMissing = await listMissingAttachmentIds(platform.env.DB, messages.filter((message) => message.direction === 'inbound').map((message) => message.id));
 	const draft = await getReplyDraft(platform.env.DB, locals.user.id, email.thread_id ?? email.id);
 	const replyDraft = draft
 		? {
@@ -68,6 +70,7 @@ export const load: PageServerLoad = async ({ params, locals, platform }) => {
 		replyFromName: replyIdentity?.label?.trim() || null,
 		signatures,
 		replyDraft,
+		attachmentsMissing,
 		addresses: locals.addresses,
 		/** Anything still unread — the page marks the conversation read on open. */
 		unread: messages.some((message) => !message.is_read),

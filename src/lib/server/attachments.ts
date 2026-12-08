@@ -76,15 +76,21 @@ export async function insertAttachmentBytes(
 		customMetadata: { filename: input.filename }
 	});
 
-	await db
-		.prepare(
-			`INSERT INTO email_attachments (
-				id, email_id, filename, content_type, size_bytes, content_base64, storage_key, content_id, disposition
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-		)
-		.bind(id, emailId, input.filename, input.type, input.bytes.byteLength, '', storageKey,
-			input.contentId ?? null, input.disposition ?? null)
-		.run();
+	try {
+		await db
+			.prepare(
+				`INSERT INTO email_attachments (
+					id, email_id, filename, content_type, size_bytes, content_base64, storage_key, content_id, disposition
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			)
+			.bind(id, emailId, input.filename, input.type, input.bytes.byteLength, '', storageKey,
+				input.contentId ?? null, input.disposition ?? null)
+			.run();
+	} catch (error) {
+		// No row points at the object, so nothing would ever clean it up.
+		await bucket.delete(storageKey).catch(() => undefined);
+		throw error;
+	}
 }
 
 export async function listAttachments(
