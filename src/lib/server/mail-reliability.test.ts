@@ -154,3 +154,28 @@ test('a retried send with the same id returns the first result instead of sendin
 	assert.deepEqual(await claimSend(db, 'owner', 'send-def-456'), { kind: 'new' }, 'a failed send can be tried again');
 	assert.deepEqual(await claimSend(db, 'owner', undefined), { kind: 'untracked' });
 });
+
+test('contact suggestions search all your mail and leave out your own addresses', async () => {
+	const { listRecentContacts, insertEmail } = await import('./mail-store');
+	await insertEmail(db, { userId: 'owner', direction: 'inbound', from: 'dana@client.example', to: 'owner@example.com', subject: 'Hi', bodyText: 'x', domainId: 'domain' } as any);
+	await insertEmail(db, { userId: 'owner', direction: 'outbound', from: 'owner@example.com', to: 'sam@partner.example', cc: 'owner@example.com, lee@partner.example', subject: 'Re', bodyText: 'x', domainId: 'domain' } as any);
+	const own = new Set(['owner@example.com']);
+	assert.deepEqual((await listRecentContacts(db, 'owner', 'dana', own)).map((c) => c.address), ['dana@client.example']);
+	assert.deepEqual((await listRecentContacts(db, 'owner', 'lee', own)).map((c) => c.address), ['lee@partner.example'], "Cc'd people are found too");
+	assert.deepEqual(await listRecentContacts(db, 'owner', 'owner', own), [], 'your own address is never suggested');
+	assert.deepEqual(await listRecentContacts(db, 'owner', '%', own), [], 'a literal % is not a wildcard');
+});
+
+test('domain sync only turns a domain off when the provider says it is gone', async () => {
+	const { syncDomains } = await import('./domains');
+	const { ProviderError } = await import('./email-provider');
+	const failingWith = (status: number) => ({ ...provider, async getDomain() { throw new ProviderError(status, 'x', 'x'); } }) as EmailProvider;
+	const state = () => sqlite.query<{ status: string | null; sending_enabled: number }, []>("SELECT status, sending_enabled FROM domains WHERE id='domain'").get()!;
+	const warn = console.warn; console.warn = () => {};
+	try {
+		await syncDomains(db, failingWith(503));
+		assert.equal(state().sending_enabled, 1, 'an outage leaves sending on');
+		await syncDomains(db, failingWith(404));
+		assert.deepEqual(state(), { status: 'missing', sending_enabled: 0 });
+	} finally { console.warn = warn; }
+});
