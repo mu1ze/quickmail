@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import Icon from '$lib/components/Icon.svelte';
 	import WizardShell from '$lib/components/WizardShell.svelte';
 	import DomainPicker from '$lib/components/DomainPicker.svelte';
@@ -63,7 +64,7 @@
 			}
 			window.location.reload();
 		} catch {
-			error = 'Network error';
+			error = NETWORK_ERROR;
 		} finally {
 			connecting = false;
 		}
@@ -87,7 +88,7 @@
 			}
 			window.location.href = '/inbox';
 		} catch {
-			error = 'Network error';
+			error = NETWORK_ERROR;
 		} finally {
 			creating = false;
 		}

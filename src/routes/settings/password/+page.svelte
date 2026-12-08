@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import HubShell from '$lib/components/hub/HubShell.svelte';
 	import GroupedPanel from '$lib/components/hub/GroupedPanel.svelte';
 
@@ -38,7 +39,7 @@
 			confirmPassword = '';
 			passwordSaved = true;
 		} catch {
-			passwordError = 'Network error';
+			passwordError = NETWORK_ERROR;
 		} finally {
 			passwordBusy = false;
 		}

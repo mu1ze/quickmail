@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import AnalysisSettings from '$lib/components/AnalysisSettings.svelte';
 	import HubShell from '$lib/components/hub/HubShell.svelte';
 	import GroupedPanel from '$lib/components/hub/GroupedPanel.svelte';
@@ -97,7 +98,7 @@
 			lastCleanupTrashed = saved.lastCleanupTrashed;
 			notice = 'Saved';
 		} catch {
-			error = 'Network error';
+			error = NETWORK_ERROR;
 			codeCleanup = savedCodeCleanup;
 		} finally {
 			busy = false;
@@ -143,7 +144,7 @@
 				result.summarized ? `, wrote ${result.summarized} summaries` : ''
 			}.`;
 		} catch {
-			error = 'Network error';
+			error = NETWORK_ERROR;
 		} finally {
 			runBusy = false;
 		}
@@ -169,12 +170,12 @@
 	<AnalysisSettings />
 
 	<GroupedPanel title="One-time codes" hint="Keep the inbox clear after signing in. Only the code email moves to Trash; other messages in the conversation stay put." flush>
-		<SettingRow label="Auto-trash after 5 minutes" id="code-cleanup" description="New code emails, including unread mail, move to Trash five minutes after arrival. Checked every minute. Turning this off cancels pending cleanup.">
+		<SettingRow label="Auto-trash after 5 minutes" id="code-cleanup" description="Sign-in code emails move to Trash 5 minutes after they arrive, so they don't pile up.">
 			{#snippet control()}
 				<input id="code-cleanup" class="switch" type="checkbox" role="switch" bind:checked={codeCleanup} disabled={busy || runBusy} onchange={() => save()} />
 			{/snippet}
 		</SettingRow>
-		<p class="empty code-cleanup-note">Existing mail stays unchanged. Starred, pinned, archived and snoozed mail, restored emails and Never auto-trash rules are kept.</p>
+		<p class="empty code-cleanup-note">Starred, pinned, archived and snoozed codes are never moved.</p>
 	</GroupedPanel>
 
 	<GroupedPanel

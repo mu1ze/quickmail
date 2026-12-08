@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import { onDestroy } from 'svelte';
 	import { page } from '$app/stores';
 	import Icon from './Icon.svelte';
@@ -341,7 +342,7 @@
 			if (kind === 'photo') patch({ photoId: json.id, layout: 'photo' });
 			else patch({ logoId: json.id, layout: 'logo' });
 		} catch {
-			uploadError = 'Network error';
+			uploadError = NETWORK_ERROR;
 		} finally {
 			uploading = false;
 		}

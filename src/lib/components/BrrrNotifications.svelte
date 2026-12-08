@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import { untrack } from 'svelte';
 	import Icon from '$lib/components/Icon.svelte';
 
@@ -85,7 +86,7 @@
 			applyView((await res.json()) as BrrrView);
 			notice = 'Brrr destination saved';
 		} catch {
-			error = 'Network error';
+			error = NETWORK_ERROR;
 		} finally {
 			busy = false;
 		}
@@ -107,7 +108,7 @@
 			}
 			notice = 'Test notification sent';
 		} catch {
-			error = 'Network error';
+			error = NETWORK_ERROR;
 		} finally {
 			testBusy = false;
 		}
@@ -126,7 +127,7 @@
 			applyView((await res.json()) as BrrrView);
 			notice = 'Brrr destination removed';
 		} catch {
-			error = 'Network error';
+			error = NETWORK_ERROR;
 		} finally {
 			busy = false;
 		}

@@ -59,7 +59,7 @@
 		{ href: '/drafts', icon: 'draft-line', label: 'Drafts', count: counts.drafts },
 		{ href: '/all', icon: 'mail-line', label: 'All mail' },
 		{ href: '/spam', icon: 'spam-2-line', label: 'Spam' },
-		{ href: '/trash', icon: 'delete-bin-line', label: 'Trash', count: counts.trash }
+		{ href: '/trash', icon: 'delete-bin-line', label: 'Trash' }
 	]);
 
 	const tools = $derived<NavItem[]>([
@@ -112,7 +112,7 @@
 	<div class="sidebar-top">
 		<a href="/inbox" class="brand" title="Mail" onclick={() => (mobileOpen = false)}>
 			<Logo size={30} />
-			{#if expanded}<span class="brand-name">QuickMail<span class="brand-detail">MAKE ROOM FOR FOCUS</span></span>{/if}
+			{#if expanded}<span class="brand-name">QuickMail</span>{/if}
 		</a>
 		{#if !mobileOpen}
 			<button
@@ -302,7 +302,6 @@
 	}
 
 	.brand-name { display: flex; flex-direction: column; gap: 0.25rem; }
-	.brand-detail { white-space: nowrap; font-size: 0.5rem; letter-spacing: 0.14em; font-weight: 500; color: var(--color-muted); }
 	.brand {
 		display: flex;
 		align-items: center;

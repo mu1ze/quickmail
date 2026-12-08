@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import HubShell from '$lib/components/hub/HubShell.svelte';
 	import GroupedPanel from '$lib/components/hub/GroupedPanel.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -86,7 +87,7 @@
 			revealed = { summary: body.tokenMeta, token: body.token };
 			keyName = '';
 		} catch {
-			keyError = 'Network error';
+			keyError = NETWORK_ERROR;
 		} finally {
 			keyBusy = false;
 		}

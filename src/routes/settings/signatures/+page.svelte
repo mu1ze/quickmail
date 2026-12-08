@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import { untrack } from 'svelte';
 	import HubShell from '$lib/components/hub/HubShell.svelte';
 	import GroupedPanel from '$lib/components/hub/GroupedPanel.svelte';
@@ -39,7 +40,7 @@
 			if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Could not save that choice. Please try again.');
 			await invalidateAll();
 		} catch (cause) {
-			addressError = cause instanceof Error && cause.message !== 'Failed to fetch' ? cause.message : "Couldn't reach QuickMail. Check your connection and try again.";
+			addressError = cause instanceof Error && cause.message !== 'Failed to fetch' ? cause.message : NETWORK_ERROR;
 		} finally {
 			addressBusy = '';
 		}
@@ -88,7 +89,7 @@
 			const created = (body.signatures as SavedSignature[]).at(-1);
 			applySignatures(body.signatures, created?.id);
 		} catch {
-			createError = 'Network error';
+			createError = NETWORK_ERROR;
 		} finally {
 			signatureBusy = false;
 		}
@@ -119,7 +120,7 @@
 			applySignatures(body.signatures, activeSignatureId);
 			signatureSaved = true;
 		} catch (cause) {
-			signatureError = cause instanceof Error && cause.message !== 'Failed to fetch' ? cause.message : 'Network error';
+			signatureError = cause instanceof Error && cause.message !== 'Failed to fetch' ? cause.message : NETWORK_ERROR;
 		} finally {
 			signatureBusy = false;
 		}
@@ -142,7 +143,7 @@
 			}
 			applySignatures(body.signatures, activeSignatureId);
 		} catch {
-			signatureError = 'Network error';
+			signatureError = NETWORK_ERROR;
 		} finally {
 			signatureBusy = false;
 		}
@@ -162,7 +163,7 @@
 			}
 			applySignatures(body.signatures);
 		} catch {
-			signatureError = 'Network error';
+			signatureError = NETWORK_ERROR;
 		} finally {
 			signatureBusy = false;
 		}

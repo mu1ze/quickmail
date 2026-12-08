@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import Logo from '$lib/components/Logo.svelte';
 	import FloatingField from '$lib/interior/FloatingField.svelte';
 	import LoadingButton from '$lib/interior/LoadingButton.svelte';
@@ -34,7 +35,7 @@
 			}
 			await finishAccountChange(data.user.id);
 		} catch {
-			error = 'Network error';
+			error = NETWORK_ERROR;
 		} finally {
 			loading = false;
 		}

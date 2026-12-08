@@ -160,7 +160,7 @@ export async function recoverUserPassword(
 ): Promise<{ user: User; token: string }> {
 	if (!input.expectedKey) {
 		throw new Error(
-			'Password recovery is not enabled. Run `bunx wrangler secret put PASSWORD_RESET_KEY`, then try again. No database migration is required.'
+			"Password reset isn't turned on for this server. Ask your administrator to reset your password."
 		);
 	}
 	if (!(await recoveryKeysMatch(input.recoveryKey, input.expectedKey))) {
