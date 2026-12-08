@@ -239,7 +239,8 @@ const handleRequest: Handle = async ({ event, resolve }) => {
 						]) {
 							if (data[key] != null && typeof data[key] !== 'string')
 								return jsonError(`Invalid message field: ${key} must be text`, 400);
-							if (typeof data[key] === 'string' && data[key].length > 256000)
+							// Bodies may be long (a forwarded newsletter); addresses and subjects may not.
+							if (typeof data[key] === 'string' && data[key].length > (key === 'html' || key === 'text' ? 2_000_000 : 256_000))
 								return jsonError('Message field too large', 413);
 						}
 						for (const key of [

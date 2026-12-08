@@ -6,6 +6,7 @@ import { loadThreadLabels } from './mail-labels';
 import type { D1Database, R2Bucket } from '@cloudflare/workers-types';
 import { MAILBOX_PAGE_SIZE } from '$lib/constants';
 import { MAX_BODY_BYTES } from './constants';
+import { log } from './log';
 import { buildMessagePreview } from '$lib/utils/message-preview';
 import { displaySubject, normalizeSubject, resolveThreadId } from './threads';
 import { loadThreadSummaries } from './mail-summaries';
@@ -66,8 +67,8 @@ export async function insertEmail(
 	}
 ): Promise<string> {
 	const id = input.deduplicationId ?? crypto.randomUUID();
-	const bodyText = truncate(input.bodyText ?? null);
-	const bodyHtml = truncate(input.bodyHtml ?? null);
+	const bodyText = truncateBody(input.bodyText ?? null, 'text', id);
+	const bodyHtml = truncateBody(input.bodyHtml ?? null, 'html', id);
 
 	// Every message lands in a conversation before it is stored, so the list
 	// view never has to guess.
@@ -1096,8 +1097,8 @@ export async function saveDraft(
 					input.bcc ?? null,
 					input.subject,
 					normalizeSubject(input.subject),
-					input.bodyText ?? null,
-					input.bodyHtml ?? null,
+					truncateBody(input.bodyText ?? null, 'text', input.id),
+					truncateBody(input.bodyHtml ?? null, 'html', input.id),
 					buildMessagePreview(input.bodyText ?? null, input.bodyHtml ?? null),
 					input.domainId ?? null,
 					input.id,
@@ -1336,8 +1337,24 @@ export async function listRecentContacts(
 	return [...best.values()].sort((a, b) => (a.last_at < b.last_at ? 1 : -1)).slice(0, 8);
 }
 
-function truncate(value: string | null): string | null {
+const encoder = new TextEncoder();
+
+/**
+ * Cuts a body that won't fit in a row to MAX_BODY_BYTES of UTF-8, never in
+ * the middle of a character or (for HTML) a tag, and says so in the logs.
+ */
+export function truncateBody(value: string | null, kind: 'text' | 'html', emailId?: string): string | null {
 	if (!value) return null;
-	if (value.length <= MAX_BODY_BYTES) return value;
-	return value.slice(0, MAX_BODY_BYTES);
+	const bytes = encoder.encode(value);
+	if (bytes.byteLength <= MAX_BODY_BYTES) return value;
+	let cut = new TextDecoder('utf-8', { fatal: false }).decode(bytes.slice(0, MAX_BODY_BYTES)).replace(/\uFFFD$/, '');
+	if (kind === 'html') {
+		const open = cut.lastIndexOf('<');
+		if (open > cut.lastIndexOf('>')) cut = cut.slice(0, open);
+		cut += '<p><em>[This message was too long to keep in full.]</em></p>';
+	} else {
+		cut += '\n\n[This message was too long to keep in full.]';
+	}
+	log.warn('body_truncated', { emailId: emailId ?? null, kind, bytes: bytes.byteLength });
+	return cut;
 }

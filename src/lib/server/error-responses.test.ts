@@ -79,3 +79,21 @@ describe('fallbacks only cover a missing migration', () => {
 		await assert.rejects(loadNotificationPrefs(failingDb('D1_ERROR: network connection lost'), 'u1'), /network/);
 	});
 });
+
+describe('long message bodies', () => {
+	test('are kept whole when they fit and cut cleanly when they do not', async () => {
+		const { truncateBody } = await import('./mail-store');
+		const { MAX_BODY_BYTES } = await import('./constants');
+		assert.equal(truncateBody('<p>short</p>', 'html'), '<p>short</p>');
+		const original = console.warn; console.warn = () => {};
+		try {
+			const html = '<p>' + 'x'.repeat(MAX_BODY_BYTES - 5) + '<a href="https://example.com/very-long">link</a></p>';
+			const cut = truncateBody(html, 'html')!;
+			assert.ok(!/<a href="[^>]*$/.test(cut.replace(/<p><em>.*$/, '')), 'never ends inside a tag');
+			assert.match(cut, /too long to keep in full/);
+			const multibyte = truncateBody('é'.repeat(MAX_BODY_BYTES), 'text')!;
+			assert.ok(new TextEncoder().encode(multibyte).byteLength <= MAX_BODY_BYTES + 100);
+			assert.ok(!multibyte.includes('�'));
+		} finally { console.warn = original; }
+	});
+});
