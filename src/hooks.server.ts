@@ -1,4 +1,4 @@
-import { readBoundedBody } from '$lib/server/request-limits';
+import { readBoundedBody, requestBudget } from '$lib/server/request-limits';
 import { reserveRequestQuota } from '$lib/server/request-quota';
 import { redirect, type Handle, type HandleServerError } from '@sveltejs/kit';
 import { log } from '$lib/server/log';
@@ -198,35 +198,16 @@ const handleRequest: Handle = async ({ event, resolve }) => {
 			?.split(';')[0]
 			.trim()
 			.toLowerCase();
-		const upload = pathname === '/api/signature-assets';
+		const { limit, quota, checkMessageFields, upload } = requestBudget(pathname, event.request.method);
 		const expectedType = upload ? 'multipart/form-data' : 'application/json';
-		const large =
-			pathname === '/api/mail' ||
-			pathname === '/api/drafts' ||
-			/^\/api\/mail\/[^/]+$/.test(pathname);
-		// Calendar files are imported as JSON text and can be larger than an ordinary request.
-		const calendarImport = pathname === '/api/calendar/import';
-		const limit = upload ? 1100000 : large ? 12000000 : calendarImport ? 3300000 : 65536;
 		const declared = Number(event.request.headers.get('content-length') ?? 0);
 		if (!Number.isSafeInteger(declared) || declared < 0 || declared > limit)
 			return jsonError('Request body too large', 413);
 		if (declared > 0 && contentType !== expectedType)
 			return jsonError('Unsupported request content type', 415);
-		if (db && event.locals.user && (large || upload)) {
-			if (
-				!(await reserveRequestQuota(
-					db,
-					event.locals.user.id,
-					pathname === '/api/drafts'
-						? 'draft'
-						: large
-							? event.request.method === 'POST'
-								? 'mail'
-								: 'mutation'
-							: 'upload'
-				))
-			)
-				return jsonError('Hourly request limit reached. Try again later.', 429);
+		if (db && event.locals.user && quota) {
+			if (!(await reserveRequestQuota(db, event.locals.user.id, quota)))
+				return jsonError("You've reached the hourly limit for this. Please wait a little and try again.", 429);
 		}
 		try {
 			if (event.request.body) {
@@ -243,7 +224,7 @@ const handleRequest: Handle = async ({ event, resolve }) => {
 					}
 					if (!data || typeof data !== 'object' || Array.isArray(data))
 						return jsonError('Expected a JSON object', 400);
-					if (large) {
+					if (checkMessageFields) {
 						for (const key of [
 							'to',
 							'cc',

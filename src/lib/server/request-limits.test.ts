@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import {
 	MAX_WEBHOOK_BODY_BYTES,
 	readBoundedBody,
+	requestBudget,
 	utf8ByteLength,
 	webhookBodyTooLarge
 } from './request-limits';
@@ -47,4 +48,17 @@ test('draft save accepts a null id for a new draft and names the bad field other
  const bad=await send({to:5});
  assert.equal(bad.status,400);
  assert.match((await bad.json()).error,/to must be text/);
+});
+
+test('bulk mail actions count as mutations, never against the send allowance', () => {
+	const bulk = requestBudget('/api/mail/actions', 'POST');
+	assert.equal(bulk.quota, 'mutation');
+	assert.equal(bulk.limit, 262144);
+	assert.equal(bulk.checkMessageFields, true);
+	assert.equal(requestBudget('/api/mail', 'POST').quota, 'mail');
+	assert.equal(requestBudget('/api/mail/abc', 'POST').quota, 'mail');
+	assert.equal(requestBudget('/api/mail/abc', 'PATCH').quota, 'mutation');
+	assert.equal(requestBudget('/api/drafts', 'POST').quota, 'draft');
+	assert.equal(requestBudget('/api/labels', 'POST').quota, null);
+	assert.equal(requestBudget('/api/calendar/import', 'POST').limit, 3300000);
 });

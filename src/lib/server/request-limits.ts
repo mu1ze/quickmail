@@ -41,3 +41,37 @@ export async function readBoundedBody(
 	}
 	return bytes;
 }
+
+export type RequestBudget = {
+	/** Largest accepted body in bytes. */
+	limit: number;
+	/** Hourly allowance this request counts against, if any. */
+	quota: 'mail' | 'draft' | 'mutation' | 'upload' | null;
+	/** Whether to check message fields (to/subject/html…) and flags before the endpoint runs. */
+	checkMessageFields: boolean;
+	upload: boolean;
+};
+
+/** Size limit and hourly allowance for a mutating API request. */
+export function requestBudget(pathname: string, method: string): RequestBudget {
+	const upload = pathname === '/api/signature-assets';
+	// Bulk archive/read/snooze is a mutation, not a send: it has its own
+	// allowance and size limit so tidying the inbox can't block sending.
+	const bulkActions = pathname === '/api/mail/actions';
+	const large =
+		!bulkActions &&
+		(pathname === '/api/mail' || pathname === '/api/drafts' || /^\/api\/mail\/[^/]+$/.test(pathname));
+	// Calendar files are imported as JSON text and can be larger than an ordinary request.
+	const calendarImport = pathname === '/api/calendar/import';
+	const limit = upload ? 1100000 : large ? 12000000 : calendarImport ? 3300000 : bulkActions ? 262144 : 65536;
+	const quota = upload
+		? 'upload'
+		: pathname === '/api/drafts'
+			? 'draft'
+			: bulkActions
+				? 'mutation'
+				: large
+					? method.toUpperCase() === 'POST' ? 'mail' : 'mutation'
+					: null;
+	return { limit, quota, checkMessageFields: large || bulkActions, upload };
+}
