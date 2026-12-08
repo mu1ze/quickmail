@@ -8,6 +8,7 @@ import {
 	setEmailFlags,
 	getMailboxCounts
 } from '$lib/server/mail-store';
+import { UserInputError } from '$lib/errors';
 
 /** Actions that operate on the whole mailbox rather than a selection. */
 const WHOLE_MAILBOX: MailAction[] = ['read-all', 'empty-trash'];
@@ -102,7 +103,12 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 			if (!until) {
 				return json({ error: 'Snooze needs a time' }, { status: 400 });
 			}
-			affected = await setEmailFlags(db, locals.user.id, ids, { snoozedUntil: until });
+			try {
+				affected = await setEmailFlags(db, locals.user.id, ids, { snoozedUntil: until });
+			} catch (error) {
+				if (error instanceof UserInputError) return json({ error: error.message }, { status: 400 });
+				throw error;
+			}
 			break;
 		}
 		case 'unsnooze':

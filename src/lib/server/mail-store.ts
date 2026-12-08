@@ -28,6 +28,8 @@ import type {
 	ThreadParticipant,
 	ThreadSummary
 } from '$lib/types';
+import { fromSqliteDatetime, toSqliteDatetime } from '$lib/snooze';
+import { UserInputError } from '$lib/errors';
 
 export async function getUserIdByEmail(db: D1Database, email: string): Promise<string | null> {
 	const row = await db
@@ -916,7 +918,7 @@ export async function setEmailFlags(
 	if (update.snoozedUntil !== undefined) {
 		if (update.snoozedUntil) {
 			assignments.push('snoozed_until = ?');
-			bindings.push(update.snoozedUntil);
+			bindings.push(normalizeSnoozeTime(update.snoozedUntil));
 			assignments.push('deleted_at = NULL');
 			assignments.push('is_read = 1');
 		} else {
@@ -1040,6 +1042,17 @@ export async function emptyTrash(
 		userId,
 		results.map((row) => row.id)
 	);
+}
+
+/**
+ * Accepts ISO strings from API clients ("2026-12-14T08:00:00Z") as well as
+ * SQLite's own format, and stores SQLite's: text comparison with
+ * datetime('now') only works when both use the same format.
+ */
+export function normalizeSnoozeTime(value: string): string {
+	const date = fromSqliteDatetime(value.trim());
+	if (Number.isNaN(date.getTime())) throw new UserInputError('Choose a valid time to snooze until.');
+	return toSqliteDatetime(date);
 }
 
 export type DraftInput = {
