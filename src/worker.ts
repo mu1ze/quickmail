@@ -66,9 +66,13 @@ export default {
 			// Analysis reconciliation keeps its existing five-minute cadence.
 			if (controller.cron === '* * * * *' && new Date(controller.scheduledTime).getUTCMinutes() % 5 !== 0) return;
 		}
-		try { await reconcileAnalysisJobs(env); }
-		catch (error) { log.error('cron_failed', { job: 'analysis_reconcile', cron: controller.cron }, error); }
-		if (!['0 8 * * SUN', '0 8 * * 1'].includes(controller.cron)) return;
+		const weekly = ['0 8 * * SUN', '0 8 * * 1'].includes(controller.cron);
+		// The every-minute cron already reconciles at :00, so the weekly run skips it.
+		if (!weekly) {
+			try { await reconcileAnalysisJobs(env); }
+			catch (error) { log.error('cron_failed', { job: 'analysis_reconcile', cron: controller.cron }, error); }
+			return;
+		}
 		try { log.info('cron_done', { job: 'weekly_automations', result: await runWeeklyMailAutomations(env) }); }
 		catch (error) { log.error('cron_failed', { job: 'weekly_automations', cron: controller.cron }, error); }
 	}

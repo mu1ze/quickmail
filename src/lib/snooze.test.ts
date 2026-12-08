@@ -31,3 +31,11 @@ describe('snooze presets', () => {
 		assert.match(formatSnoozeUntil(toSqliteDatetime(later), now), /Today/);
 	});
 });
+
+test('snooze times from API clients are stored in the format the database compares against', async () => {
+	const { normalizeSnoozeTime } = await import('./server/mail-store');
+	assert.equal(normalizeSnoozeTime('2026-12-14T08:00:00Z'), '2026-12-14 08:00:00');
+	assert.equal(normalizeSnoozeTime('2026-12-14T08:00:00.000Z'), '2026-12-14 08:00:00');
+	assert.equal(normalizeSnoozeTime('2026-12-14 08:00:00'), '2026-12-14 08:00:00');
+	assert.throws(() => normalizeSnoozeTime('next tuesday'), /valid time/);
+});

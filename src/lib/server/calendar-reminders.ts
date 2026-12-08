@@ -11,6 +11,7 @@ import { getDefaultAddress } from './domains';
 import { insertEmail } from './mail-store';
 import { deliverPushPayload, type PushNotificationEnv } from './push-notifications';
 import { escapeHtml } from './send-mail';
+import { log } from './log';
 
 /** A reminder that comes due while the scheduler was late still goes out within this. */
 const CATCH_UP_MS = 10 * 60_000;
@@ -93,10 +94,12 @@ export async function runCalendarReminders(env: PushNotificationEnv, now = Date.
 			 FROM calendar_events e LEFT JOIN calendar_settings s ON s.user_id = e.user_id
 			 WHERE e.reminders != '[]' AND (e.my_status IS NULL OR e.my_status != 'declined') AND e.start_at < ?
 			   AND ((e.rrule IS NULL AND e.end_at >= ?) OR (e.rrule IS NOT NULL AND (e.recur_until IS NULL OR e.recur_until >= ?)))
+			 ORDER BY e.start_at
 			 LIMIT 5000`
 		)
 		.bind(upper, lower, lower)
 		.all<EventRow & { viewer_zone: string }>();
+	if (results.length === 5000) log.warn('calendar_reminders_capped', { limit: 5000 });
 	let sent = 0;
 	for (const row of results) {
 		for (const reminder of dueReminders(row, now)) {
@@ -106,6 +109,7 @@ export async function runCalendarReminders(env: PushNotificationEnv, now = Date.
 				.run();
 			if (!claim.meta.changes) continue;
 			const text = reminderText(reminder, row.viewer_zone, now);
+			try {
 			await deliverPushPayload(
 				env,
 				{
@@ -117,6 +121,15 @@ export async function runCalendarReminders(env: PushNotificationEnv, now = Date.
 				},
 				{ threadId: 'quickmail-calendar' }
 			);
+			} catch (error) {
+				// Release the claim so the next minute's run tries again.
+				log.warn('calendar_reminder_failed', { eventId: reminder.eventId }, error);
+				await db
+					.prepare('DELETE FROM calendar_reminders_sent WHERE event_id = ? AND fire_at = ?')
+					.bind(reminder.eventId, new Date(reminder.fireAt).toISOString())
+					.run();
+				continue;
+			}
 			sent++;
 		}
 	}
@@ -181,7 +194,13 @@ export async function runDailyAgenda(db: D1Database, now = Date.now()): Promise<
 			});
 			delivered++;
 		} catch (error) {
-			console.error('daily agenda failed', error instanceof Error ? error.message : error);
+			// Release today's claim so the next run (within the 3-hour window) retries.
+			log.error('daily_agenda_failed', { userId: settings.user_id }, error);
+			await db
+				.prepare('UPDATE calendar_settings SET agenda_sent_on = NULL WHERE user_id = ? AND agenda_sent_on = ?')
+				.bind(settings.user_id, local.date)
+				.run()
+				.catch(() => undefined);
 		}
 	}
 	return delivered;

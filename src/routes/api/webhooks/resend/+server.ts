@@ -55,8 +55,12 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		return json({ error: 'Missing event type' }, { status: 400 });
 	}
 
+	const dataId = typeof event.data?.email_id === 'string' ? event.data.email_id : null;
 	const eventId =
-		request.headers.get('svix-id') ?? request.headers.get('webhook-id') ?? crypto.randomUUID();
+		request.headers.get('svix-id') ??
+		request.headers.get('webhook-id') ??
+		// A random id would make every retry look new; derive one from the event instead.
+		(dataId ? `${event.type}:${dataId}` : crypto.randomUUID());
 
 	// Resend retries; only the first claim of an id does the work.
 	const claimed = await claimWebhookEvent(db, eventId, event.type);

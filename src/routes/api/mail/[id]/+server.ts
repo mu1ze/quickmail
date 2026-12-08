@@ -17,6 +17,7 @@ import { resolveReplyFromAddress, sendAndStore } from '$lib/server/outbox';
 import { resolvePublicOrigin } from '$lib/server/public-origin';
 import { buildReferences, displaySubject } from '$lib/server/threads';
 import type { OutboundAttachmentInput } from '$lib/types';
+import { UserInputError } from '$lib/errors';
 
 type ReplyBody = {
 	fromAddressId?: string;
@@ -110,15 +111,21 @@ export const PATCH: RequestHandler = async ({ params, request, locals, platform 
 		? [params.id!]
 		: await expandToThreads(db, locals.user.id, [params.id!]);
 
-	const changed = await setEmailFlags(db, locals.user.id, ids, {
-		isRead: body.isRead,
-		isStarred: body.isStarred,
-		isPinned: body.isPinned,
-		isArchived: body.isArchived,
-		isSpam: body.isSpam,
-		trashed: body.trashed,
-		snoozedUntil: body.snoozedUntil
-	});
+	let changed: number;
+	try {
+		changed = await setEmailFlags(db, locals.user.id, ids, {
+			isRead: body.isRead,
+			isStarred: body.isStarred,
+			isPinned: body.isPinned,
+			isArchived: body.isArchived,
+			isSpam: body.isSpam,
+			trashed: body.trashed,
+			snoozedUntil: body.snoozedUntil
+		});
+	} catch (error) {
+		if (error instanceof UserInputError) return json({ error: error.message }, { status: 400 });
+		throw error;
+	}
 
 	if (changed === 0) {
 		return json({ error: 'Not found' }, { status: 404 });
