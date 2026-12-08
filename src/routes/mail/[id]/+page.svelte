@@ -1,7 +1,7 @@
 <script lang="ts">
 	import AnalysisBadges from '$lib/components/AnalysisBadges.svelte';
 	import AnalysisControls from '$lib/components/AnalysisControls.svelte';
-	import { goto, invalidate, invalidateAll } from '$app/navigation';
+	import { beforeNavigate, goto, invalidate, invalidateAll } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { tooltip } from '$lib/actions/tooltip';
 	import { requireOk, requestError } from '$lib/utils/request';
@@ -20,7 +20,7 @@
 	import { showUndo } from '$lib/undo';
 	import { compileSignature, parseSignatureConfig, resolveSignatureBody } from '$lib/email-signature';
 	import { htmlToPlainText, isHtmlEmpty } from '$lib/utils/html';
-	import { buildReplyRecipients, type ReplyRecipientMode } from '$lib/utils/recipients';
+	import { buildReplyRecipients, recipientProblem, type ReplyRecipientMode } from '$lib/utils/recipients';
 	import { page } from '$app/stores';
 	import type { OutboundAttachmentInput } from '$lib/types';
 	import type { PageData } from './$types';
@@ -39,10 +39,110 @@
 	let attachmentBusy = $state(false);
 	let picker = $state<{ addFiles: (files: File[]) => Promise<void> } | null>(null);
 	let error = $state('');
-	$effect(() => guardAccountChange(async () => {
-		if (sending || attachmentBusy || !isHtmlEmpty(replyHtml) || replyAttachments.length) {
-			throw new Error('Send or clear your unfinished reply before switching accounts.');
+	let showReplyCopies = $state(false);
+
+	// Unsent replies autosave to Drafts, linked to this conversation, and come back here.
+	let replyDraftId = $state<string | null>(null);
+	let replySaving = $state(false);
+	let replySavedAt = $state('');
+	const replyPayload = $derived({ to: replyTo, cc: replyCc, bcc: replyBcc, html: replyHtml, attachments: replyAttachments });
+	let lastSavedReply = $state.raw<typeof replyPayload | null>(null);
+	let failedReply = $state.raw<typeof replyPayload | null>(null);
+	const replyHasContent = $derived(!isHtmlEmpty(replyHtml) || replyAttachments.length > 0);
+	const replyDirty = $derived(replyOpen && replyPayload !== lastSavedReply && (replyHasContent || Boolean(replyDraftId)));
+
+	let restoredFor = '';
+	$effect(() => {
+		const threadId = data.threadId;
+		if (restoredFor === threadId) return;
+		restoredFor = threadId;
+		untrack(() => {
+			const saved = data.replyDraft;
+			replyDraftId = saved?.id ?? null;
+			replySavedAt = '';
+			if (!saved) { replyOpen = false; replyHtml = ''; replyAttachments = []; replyTo = ''; replyCc = ''; replyBcc = ''; lastSavedReply = null; return; }
+			replyTo = saved.to; replyCc = saved.cc; replyBcc = saved.bcc; replyHtml = saved.html; replyAttachments = saved.attachments;
+			showReplyCopies = Boolean(saved.cc || saved.bcc);
+			replyOpen = true;
+			lastSavedReply = replyPayload;
+		});
+	});
+
+	$effect(() => {
+		void replyPayload;
+		if (!replyDirty || replySaving || sending || attachmentBusy || failedReply === replyPayload) return;
+		const timer = setTimeout(() => void saveReplyDraft(), 1500);
+		return () => clearTimeout(timer);
+	});
+
+	async function saveReplyDraft(): Promise<boolean> {
+		if (replySaving || sending || attachmentBusy || !latest) return false;
+		if (!replyDirty) return true;
+		const payload = replyPayload;
+		replySaving = true;
+		try {
+			const res = await fetch('/api/drafts', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					id: replyDraftId ?? undefined,
+					fromAddressId: data.addresses.find((address) => address.address === data.replyFrom)?.id,
+					to: payload.to,
+					cc: payload.cc,
+					bcc: payload.bcc,
+					subject: /^re:/i.test(data.subject) ? data.subject : `Re: ${data.subject}`,
+					html: payload.html,
+					text: isHtmlEmpty(payload.html) ? '' : htmlToPlainText(payload.html),
+					attachments: lastSavedReply?.attachments === payload.attachments ? undefined : payload.attachments,
+					replyToEmailId: latest.id
+				})
+			});
+			const body = await res.json();
+			if (typeof body.id === 'string') replyDraftId = body.id;
+			if (!res.ok) throw new Error(body.error ?? 'Could not save your reply as a draft.');
+			lastSavedReply = payload;
+			failedReply = null;
+			replySavedAt = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+			return true;
+		} catch (cause) {
+			failedReply = payload;
+			error = cause instanceof Error && cause.message !== 'Failed to fetch' ? cause.message : 'Could not save your reply. Check your connection and try again.';
+			return false;
+		} finally {
+			replySaving = false;
 		}
+	}
+
+	async function discardReply() {
+		if (replyDraftId || replyHasContent) {
+			if (!confirm('Discard this reply?')) return;
+		}
+		if (replyDraftId) {
+			const response = await fetch(`/api/drafts/${replyDraftId}`, { method: 'DELETE' });
+			if (!response.ok) { error = 'Could not discard this reply. Please try again.'; return; }
+		}
+		replyDraftId = null;
+		replyHtml = ''; replyAttachments = []; replyCc = ''; replyBcc = '';
+		replyOpen = false;
+		lastSavedReply = replyPayload;
+		replySavedAt = '';
+	}
+
+	beforeNavigate((navigation) => {
+		if ((!replyDirty && !attachmentBusy) || sending || !navigation.to) return;
+		navigation.cancel();
+		if (attachmentBusy) { error = 'Wait for your attachments to finish loading.'; return; }
+		const destination = navigation.to.url;
+		void saveReplyDraft().then((saved) => {
+			if (!saved) return;
+			if (destination.origin !== window.location.origin) window.location.href = destination.href;
+			else void goto(destination);
+		});
+	});
+
+	$effect(() => guardAccountChange(async () => {
+		if (sending || attachmentBusy) throw new Error('Wait for your reply to finish before switching accounts.');
+		if (replyDirty && !(await saveReplyDraft())) throw new Error('Your reply could not be saved. Please try again before switching accounts.');
 	}));
 	let snoozeOpen = $state(false);
 	let selectedSignatureId = $state('');
@@ -240,6 +340,7 @@
 		replyTo = recipients.to;
 		replyCc = recipients.cc;
 		replyBcc = '';
+		showReplyCopies = Boolean(recipients.cc);
 		replyOpen = true;
 	}
 
@@ -251,8 +352,9 @@
 
 	function queueReply() {
 		if (!latest || (isHtmlEmpty(replyHtml) && replyAttachments.length === 0) || sending || attachmentBusy) return;
-		if (!replyTo.trim()) {
-			error = 'Add at least one recipient';
+		const problem = recipientProblem({ to: replyTo, cc: replyCc, bcc: replyBcc });
+		if (problem) {
+			error = problem;
 			return;
 		}
 		const id = latest.id;
@@ -262,6 +364,7 @@
 		const cc = replyCc;
 		const bcc = replyBcc;
 		const signatureId = selectedSignatureId;
+		const draftId = replyDraftId ?? undefined;
 		sending = true;
 		error = '';
 		queueMailSend({
@@ -277,16 +380,20 @@
 						text: htmlToPlainText(html),
 						attachments,
 						signatureId: data.signatures.length ? signatureId || null : undefined,
-						includeSignature: Boolean(signatureId)
+						includeSignature: Boolean(signatureId),
+						draftId
 					})
 				});
 				const body = await res.json();
-				if (!res.ok) throw new Error(body.error ?? 'Failed to send');
+				if (!res.ok) throw new Error(body.error ?? 'Your reply could not be sent. Please try again.');
+				replyDraftId = null;
 				replyHtml = '';
 				replyAttachments = [];
 				replyCc = '';
 				replyBcc = '';
 				replyOpen = false;
+				lastSavedReply = replyPayload;
+				replySavedAt = '';
 				sending = false;
 				await invalidateAll();
 				return typeof body.warning === 'string' ? body.warning : undefined;
@@ -357,7 +464,7 @@
 	}
 </script>
 
-<svelte:window onkeydown={onThreadKeydown} />
+<svelte:window onkeydown={onThreadKeydown} onbeforeunload={(event) => { if (replyDirty && !sending) event.preventDefault(); }} />
 
 <svelte:head>
 	<title>{data.subject} — Mail</title>
@@ -482,20 +589,24 @@
 		</div>
 
 		{#if replyOpen}
-			<form class="reply-section" onsubmit={sendReply}>
+			<form class="reply-section" novalidate onsubmit={sendReply}>
 				<div class="reply-fields">
 					<div class="field-row">
 						<span class="field-label">To</span>
 						<RecipientField id="reply-to" label="To" bind:value={replyTo} required placeholder="Add recipients" disabled={sending} />
 					</div>
-					<div class="field-row">
-						<span class="field-label">Cc</span>
-						<RecipientField id="reply-cc" label="Cc" bind:value={replyCc} placeholder="People who should see this" disabled={sending} />
-					</div>
-					<div class="field-row">
-						<span class="field-label">Bcc</span>
-						<RecipientField id="reply-bcc" label="Bcc" bind:value={replyBcc} placeholder="Hidden copies" disabled={sending} />
-					</div>
+					{#if showReplyCopies}
+						<div class="field-row">
+							<span class="field-label">Cc</span>
+							<RecipientField id="reply-cc" label="Cc" bind:value={replyCc} placeholder="People who should see this" disabled={sending} />
+						</div>
+						<div class="field-row">
+							<span class="field-label">Bcc</span>
+							<RecipientField id="reply-bcc" label="Bcc" bind:value={replyBcc} placeholder="Hidden copies" disabled={sending} />
+						</div>
+					{:else}
+						<button type="button" class="text-link copies-toggle" onclick={() => (showReplyCopies = true)}>Add Cc/Bcc</button>
+					{/if}
 				</div>
 				{#if data.replyFrom}
 					<p class="reply-from">
@@ -526,8 +637,9 @@
 								disabled={sending}
 							/>
 						{/if}
-						<button type="button" class="btn-ghost" disabled={sending} onclick={() => (replyOpen = false)}>
-							Cancel
+						<span class="reply-saved" role="status">{replySaving ? 'Saving…' : replySavedAt ? `Draft saved ${replySavedAt}` : replyDraftId && !replyDirty ? 'Draft saved' : ''}</span>
+						<button type="button" class="btn-ghost" disabled={sending} onclick={discardReply}>
+							Discard
 						</button>
 						<button type="submit" class="btn-primary" disabled={sending || attachmentBusy || (isHtmlEmpty(replyHtml) && replyAttachments.length === 0)}>
 							<Icon name="send-plane-2-fill" size={16} />
@@ -758,6 +870,9 @@
 		flex-wrap: wrap;
 	}
 
+	.reply-saved { font-size: 0.75rem; color: var(--color-text-tertiary, var(--color-text-secondary)); margin-right: auto; }
+	.copies-toggle { align-self: flex-start; font-size: 0.8125rem; color: var(--color-accent-text); padding: 0.25rem 0; }
+	.copies-toggle:hover { text-decoration: underline; }
 	.reply-actions {
 		display: flex;
 		gap: 0.5rem;

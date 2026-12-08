@@ -6,6 +6,7 @@ import {
 	statusForProviderError
 } from '$lib/server/context';
 import {
+	deleteDraft,
 	deleteEmailsPermanently,
 	expandToThreads,
 	getEmailForUser,
@@ -28,6 +29,7 @@ type ReplyBody = {
 	attachments?: OutboundAttachmentInput[];
 	includeSignature?: boolean;
 	signatureId?: string | null;
+	draftId?: string;
 };
 
 export const GET: RequestHandler = async ({ params, locals, platform, url }) => {
@@ -201,6 +203,12 @@ export const POST: RequestHandler = async ({ params, request, locals, platform, 
 				origin: resolvePublicOrigin(platform?.env, url.origin)
 			}
 		);
+
+		// The reply is delivered: failing to tidy its draft must not read as a failed send.
+		if (body.draftId) {
+			try { await deleteDraft(db, locals.user.id, body.draftId, bucket); }
+			catch (cleanupError) { console.error('Sent reply but could not delete its draft', body.draftId, cleanupError); }
+		}
 
 		return json({
 			ok: true,

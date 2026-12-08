@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
-import { getEmailForUser, listThreadMessages } from '$lib/server/mail-store';
+import { getEmailForUser, getReplyDraft, listThreadMessages } from '$lib/server/mail-store';
+import { loadComposeAttachments } from '$lib/server/attachments';
 import { listSignatures } from '$lib/server/email-signature';
 import { maybeRefreshThreadSummary, summaryModels } from '$lib/server/mail-summaries';
 import { resolveReplyFromAddress } from '$lib/server/outbox';
@@ -26,6 +27,17 @@ export const load: PageServerLoad = async ({ params, locals, platform }) => {
 	const latest = messages[messages.length - 1] ?? email;
 	const replyIdentity = await resolveReplyFromAddress(platform.env.DB, locals.user, latest);
 	const signatures = await listSignatures(platform.env.DB, locals.user.id);
+	const draft = await getReplyDraft(platform.env.DB, locals.user.id, email.thread_id ?? email.id);
+	const replyDraft = draft
+		? {
+				id: draft.id,
+				to: draft.to_addr,
+				cc: draft.cc_addr ?? '',
+				bcc: draft.bcc_addr ?? '',
+				html: draft.body_html ?? '',
+				attachments: platform.env.ATTACHMENTS ? await loadComposeAttachments(platform.env.DB, platform.env.ATTACHMENTS, draft.id) : []
+			}
+		: null;
 
 	if ((platform.env.AI || platform.env.OPENROUTER_API_KEY) && platform.ctx) {
 		platform.ctx.waitUntil(
@@ -55,6 +67,7 @@ export const load: PageServerLoad = async ({ params, locals, platform }) => {
 		replyFrom: replyIdentity?.address ?? null,
 		replyFromName: replyIdentity?.label?.trim() || null,
 		signatures,
+		replyDraft,
 		addresses: locals.addresses,
 		/** Anything still unread — the page marks the conversation read on open. */
 		unread: messages.some((message) => !message.is_read),

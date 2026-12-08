@@ -194,7 +194,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 							'html',
 							'fromAddressId',
 							'id',
-							'draftId'
+							'draftId',
+							'replyToEmailId'
 						]) {
 							if (data[key] != null && typeof data[key] !== 'string')
 								return jsonError(`Invalid message field: ${key} must be text`, 400);
