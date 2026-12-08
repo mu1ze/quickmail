@@ -53,3 +53,28 @@ export function buildReplyRecipients(input: {
 
 	return { to: to.join(', '), cc: cc.join(', ') };
 }
+
+const ADDRESS = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;".]{2,}$/;
+
+/** The address inside `Name <a@b.com>`, or the entry itself. */
+function bareAddress(entry: string): string {
+	const match = entry.match(/<([^<>]+)>\s*$/);
+	return (match ? match[1] : entry).trim();
+}
+
+/** Entries in a To/Cc/Bcc field that aren't complete email addresses, as typed. */
+export function invalidRecipients(value: string | string[] | null | undefined): string[] {
+	if (!value) return [];
+	const parts = Array.isArray(value) ? value : value.split(/[,;]/);
+	return parts.map((part) => part.trim()).filter((part) => part && !ADDRESS.test(bareAddress(part)));
+}
+
+/** A plain sentence naming what's wrong with the recipients, or null when they're fine. */
+export function recipientProblem(fields: { to?: string | null; cc?: string | null; bcc?: string | null }): string | null {
+	const bad = [...invalidRecipients(fields.to), ...invalidRecipients(fields.cc), ...invalidRecipients(fields.bcc)];
+	if (bad.length === 1) return `"${bad[0]}" isn't a complete email address. Check it and try again.`;
+	if (bad.length > 1) return `These aren't complete email addresses: ${bad.map((entry) => `"${entry}"`).join(', ')}. Check them and try again.`;
+	if (!parseRecipientList(fields.to).length && !parseRecipientList(fields.cc).length && !parseRecipientList(fields.bcc).length)
+		return 'Add at least one recipient.';
+	return null;
+}

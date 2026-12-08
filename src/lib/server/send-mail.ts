@@ -1,5 +1,6 @@
 import type { MailAddress, OutboundAttachmentInput } from '$lib/types';
 import type { EmailProvider } from './email-provider';
+import { recipientProblem } from '$lib/utils/recipients';
 
 export type OutboundMailInput = {
 	from: MailAddress;
@@ -55,7 +56,6 @@ export function formatReferences(value: string | null | undefined): string | und
 
 export function validateSubject(subject: string): string | null {
 	const trimmed = subject.trim();
-	if (!trimmed) return 'Subject is required';
 	if (trimmed.length > 200) return 'Subject must be 200 characters or fewer';
 	return null;
 }
@@ -91,10 +91,14 @@ export async function sendOutboundEmail(
 		throw new Error(subjectError);
 	}
 
+	const recipientError = recipientProblem({
+		to: Array.isArray(input.to) ? input.to.join(',') : input.to,
+		cc: Array.isArray(input.cc) ? input.cc.join(',') : input.cc,
+		bcc: Array.isArray(input.bcc) ? input.bcc.join(',') : input.bcc
+	});
+	if (recipientError) throw new Error(recipientError);
 	const to = parseRecipients(input.to);
-	if (to.length === 0) {
-		throw new Error('At least one valid recipient is required');
-	}
+	if (to.length === 0) throw new Error('Add at least one recipient in To.');
 
 	const cc = parseRecipients(input.cc);
 	const bcc = parseRecipients(input.bcc);
