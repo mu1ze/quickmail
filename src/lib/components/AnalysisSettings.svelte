@@ -29,18 +29,18 @@
 	let showDetails=$state(false);
 	const existingSummary=$derived(
 		loading ? 'Checking…'
-		: backfillAll ? `Analyzing in batches of 200: ${remaining} not yet queued, ${open} in progress, ${failed} failed. This continues if you leave the page.`
-		: !enabled ? 'Turn on analysis to categorize what is already in your mailbox.'
-		: open>0 || failed>0 ? `${remaining} not yet queued, ${open} in progress, ${failed} failed.${failed ? ' Retry failed messages to finish analysis.' : ''}`
-		: remaining>0 ? `${remaining} message${remaining===1?' has':'s have'} not been analyzed yet.`
-		: 'All existing mail has been analyzed.'
+		: backfillAll ? `Sorting your existing mail: ${remaining + open} left. This keeps going if you leave the page.`
+		: !enabled ? 'Turn on sorting to sort what is already in your mailbox too.'
+		: open>0 ? `Sorting ${open} message${open===1?'':'s'}…`
+		: remaining>0 ? `${remaining} older message${remaining===1?' hasn\'t':'s haven\'t'} been sorted yet.`
+		: 'All your mail is sorted.'
 	);
 	async function change(next:boolean) {
 		busy=true;error='';notice='';
 		try {
 			const res=await fetch('/api/settings/analysis',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:next})});
 			const data=await res.json();if(!res.ok) throw Error(data.error);
-			enabled=data.enabled;notice=enabled?'Incoming analysis enabled. Use “Analyze all existing emails” to categorize what is already in your mailbox.':'Incoming analysis disabled. Pending jobs canceled.';await refresh();
+			enabled=data.enabled;notice=enabled?'Sorting is on for new mail. Use “Sort all” to sort mail you already have.':'Sorting is off.';await refresh();
 		} catch(e){error=e instanceof Error?e.message:'Could not save settings';}finally{busy=false;}
 	}
 	async function queue(action:'backfill'|'backfill-all'|'stop-backfill'|'retry') {
@@ -48,7 +48,7 @@
 		try {
 			const res=await fetch('/api/settings/analysis',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})});
 			const data=await res.json();if(!res.ok)throw Error(data.error);
-			notice=action==='stop-backfill'?'Stopped. Messages already queued will still finish.':`${data.queued} message${data.queued===1?'':'s'} queued for analysis`;await refresh();
+			notice=action==='stop-backfill'?'Stopped. Messages already queued will still finish.':`Sorting ${data.queued} message${data.queued===1?'':'s'}`;await refresh();
 		}catch(e){error=e instanceof Error?e.message:'Could not queue analysis';}finally{busy=false;}
 	}
 </script>
@@ -71,11 +71,11 @@
 	</StatusBanner>
 {/if}
 
-<GroupedPanel title="Email analysis" hint="Suggestions can be wrong. Unflagged mail is not verified safe." flush>
+<GroupedPanel title="Smart sorting" hint="Sorts mail into categories and flags what needs a reply. Suggestions can be wrong, and unflagged mail isn't guaranteed safe." flush>
 	<SettingRow
-		label="Analyze incoming mail"
+		label="Sort incoming mail"
 		id="analysis-enabled"
-		description="Suggest categories and flag phishing, spam, replies and deadlines. Mail stays in its folder and keeps its read state."
+		description="Adds categories like Promotions and Updates, and flags likely scams, replies and deadlines. Mail stays in its folder."
 	>
 		{#snippet control()}
 			<input id="analysis-enabled" class="switch" type="checkbox" role="switch" checked={enabled} disabled={busy || loading || (!enabled && !available)} onchange={(e)=>change(e.currentTarget.checked)} />
@@ -86,20 +86,20 @@
 			<button class="btn-ghost" type="button" aria-expanded={showDetails} onclick={()=>showDetails=!showDetails}>{showDetails ? 'Hide' : 'Details'}</button>
 		{/snippet}
 		{#if showDetails}
-			<p>When enabled, sender and recipient details, selected headers, cleaned message text, link destinations, and attachment names are sent to SubQ for this account. Attachment contents are excluded.</p>
+			<p>When on, sender and recipient details, selected headers, cleaned message text, link destinations, and attachment names are sent to the sorting service (SubQ) for this account. Attachment contents are never sent.</p>
 		{/if}
 	</SettingRow>
-	<SettingRow label="Existing mail" description={existingSummary}>
+	<SettingRow label="Mail you already have" description={existingSummary}>
 		{#snippet control()}
 			{#if backfillAll}
 				<button class="btn-ghost" type="button" disabled={busy} onclick={()=>queue('stop-backfill')}>Stop</button>
 			{:else}
-				<button class="btn-ghost" type="button" disabled={!enabled || !available || busy || remaining===0} onclick={()=>queue('backfill-all')}>Analyze {remaining>0 ? remaining : 'all'}</button>
+				<button class="btn-ghost" type="button" disabled={!enabled || !available || busy || remaining===0} onclick={()=>queue('backfill-all')}>Sort {remaining>0 ? remaining : 'all'}</button>
 			{/if}
 		{/snippet}
 	</SettingRow>
-	{#if counts.length || corrections.length}
-		<SettingRow label="Status" description={counts.map(c=>`${c.count} ${c.status}`).join(' · ')}>
+	{#if isAdmin && (counts.length || corrections.length)}
+		<SettingRow label="Status (administrators)" description={counts.map(c=>`${c.count} ${c.status}`).join(' · ')}>
 			{#snippet control()}
 				<button class="btn-ghost" type="button" disabled={!enabled || !available || busy} onclick={()=>queue('retry')}>Retry failed</button>
 				<button class="btn-ghost" type="button" disabled={busy} onclick={refresh} aria-label="Refresh status"><Icon name="refresh-line" size={16} /></button>

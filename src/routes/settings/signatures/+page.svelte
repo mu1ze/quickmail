@@ -9,6 +9,7 @@
 		MAX_SAVED_SIGNATURES,
 		type SavedSignature
 	} from '$lib/email-signature';
+	import { invalidateAll } from '$app/navigation';
 	import type { LayoutData } from '../$types';
 
 	let { data }: { data: LayoutData } = $props();
@@ -22,6 +23,27 @@
 	let createError = $state('');
 	let signatureSaved = $state(false);
 	let editor = $state<ReturnType<typeof SignatureEditor>>();
+
+	// Which signature each address uses — set here, the one place for signatures.
+	let addressBusy = $state('');
+	let addressError = $state('');
+	async function setAddressSignature(addressId: string, signatureId: string) {
+		addressBusy = addressId;
+		addressError = '';
+		try {
+			const res = await fetch(`/api/addresses/${addressId}`, {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ signatureId: signatureId || null })
+			});
+			if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Could not save that choice. Please try again.');
+			await invalidateAll();
+		} catch (cause) {
+			addressError = cause instanceof Error && cause.message !== 'Failed to fetch' ? cause.message : "Couldn't reach QuickMail. Check your connection and try again.";
+		} finally {
+			addressBusy = '';
+		}
+	}
 
 	const activeSignature = $derived(
 		signatures.find((signature) => signature.id === activeSignatureId) ?? null
@@ -242,9 +264,41 @@
 			</button>
 		{/if}
 	</GroupedPanel>
+
+	{#if data.addresses.length > 0 && signatures.length > 0}
+		<div id="per-address">
+			<GroupedPanel title="Signature for each address" hint="Used when you write from that address. You can still change it on each message.">
+				<ul class="per-address">
+					{#each data.addresses as address (address.id)}
+						<li>
+							<label for="sig-{address.id}">{address.address}</label>
+							<select
+								id="sig-{address.id}"
+								class="text-input"
+								value={address.signature_id ?? (address.signature ? '__custom' : '')}
+								disabled={addressBusy === address.id}
+								onchange={(event) => setAddressSignature(address.id, event.currentTarget.value === '__custom' ? '' : event.currentTarget.value)}
+							>
+								<option value="">Account default</option>
+								{#if address.signature && !address.signature_id}<option value="__custom">Custom for this address</option>{/if}
+								{#each signatures as signature (signature.id)}<option value={signature.id}>{signature.name}</option>{/each}
+							</select>
+						</li>
+					{/each}
+				</ul>
+				{#if addressError}<p class="address-error" role="alert">{addressError}</p>{/if}
+			</GroupedPanel>
+		</div>
+	{/if}
 </HubShell>
 
 <style>
+	.per-address { display: grid; gap: 0.625rem; }
+	.per-address li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; font-size: 0.8125rem; }
+	.per-address label { min-width: 0; overflow-wrap: anywhere; color: var(--color-text); }
+	.per-address select { max-width: 14rem; min-height: 2.25rem; padding: 0 0.6rem; border-radius: 9px; font-size: 0.8125rem; color: var(--color-text); background: var(--color-well); border: 1px solid transparent; }
+	.per-address select:focus { border-color: var(--color-focus-line); outline: none; }
+	.address-error { margin-top: 0.5rem; font-size: 0.8125rem; color: var(--color-danger); }
 	.signature-tabs {
 		display: flex;
 		flex-wrap: wrap;
