@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { buildReplyRecipients, parseRecipientList } from './recipients';
+import { invalidRecipients, recipientProblem } from './recipients';
 
 describe('recipient lists', () => {
 	test('splits comma-separated addresses and drops duplicates', () => {
@@ -51,5 +52,21 @@ describe('recipient lists', () => {
 			}),
 			{ to: 'alice@work.com', cc: 'bob@work.com' }
 		);
+	});
+});
+
+describe('recipient problems are named in plain words', () => {
+	test('names the entry that is not an address instead of dropping it', () => {
+		assert.deepEqual(invalidRecipients('bob, alice@example.com'), ['bob']);
+		assert.match(recipientProblem({ to: 'bob, alice@example.com' })!, /"bob" isn't a complete email address/);
+	});
+	test('accepts display-name form and semicolons', () => {
+		assert.deepEqual(invalidRecipients('Ada <ada@example.com>; bo@example.co.uk'), []);
+		assert.equal(recipientProblem({ to: 'Ada <ada@example.com>' }), null);
+	});
+	test('lists several bad entries and asks for at least one recipient', () => {
+		assert.match(recipientProblem({ to: 'a@b', cc: 'carol' })!, /"a@b", "carol"/);
+		assert.equal(recipientProblem({ to: '  ' }), 'Add at least one recipient.');
+		assert.equal(recipientProblem({ bcc: 'x@example.com' }), null);
 	});
 });

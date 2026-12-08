@@ -13,6 +13,11 @@
 	let error = $state('');
 	let dragging = $state(false);
 
+	/** Opens the file chooser, for an attach button elsewhere on the page. */
+	export function choose() {
+		if (!busy && !disabled) input?.click();
+	}
+
 	export async function addFiles(files: FileList | File[] | null) {
 		if (!files?.length || busy || disabled) return;
 		busy = true;
@@ -24,7 +29,7 @@
 					errors.push(`You can attach up to ${MAX_ATTACHMENTS_PER_EMAIL} files.`); break;
 				}
 				if (file.size > MAX_ATTACHMENT_BYTES) {
-					errors.push(`“${file.name}” exceeds ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB.`); continue;
+					errors.push(`“${file.name}” is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB. Share it with a link instead, or attach a smaller version.`); continue;
 				}
 				try {
 					const content = await fileToBase64(file);

@@ -17,6 +17,7 @@
 		resolveSignatureBody
 	} from '$lib/email-signature';
 	import { htmlToPlainText, isHtmlEmpty } from '$lib/utils/html';
+	import { recipientProblem } from '$lib/utils/recipients';
 	import { page } from '$app/stores';
 	import type { OutboundAttachmentInput } from '$lib/types';
 	import type { PageData } from './$types';
@@ -46,23 +47,25 @@
 	let html = $state(draft?.body_html ?? forward?.html ?? '');
 	let attachments = $state<OutboundAttachmentInput[]>(untrack(() => data.attachments));
 	let attachmentBusy = $state(false);
-	let picker = $state<{ addFiles: (files: File[]) => Promise<void> } | null>(null);
+	let picker = $state<{ addFiles: (files: File[]) => Promise<void>; choose: () => void } | null>(null);
 	let error = $state('');
+	/** Only a failed draft save gets the "Retry saving" button. */
+	let errorKind = $state<'save' | 'other'>('other');
 	let sending = $state(false);
 	let savingDraft = $state(false);
 	let savedAt = $state('');
 	let showDetails = $state(initialShowDetails);
 	let showExtras = $state(false);
 
-	const pageTitle = $derived(
-		draftId ? 'Draft' : forward ? 'Forward' : 'New Message'
-	);
+	// Fixed when the page opens: autosave must not rename the screen mid-typing.
+	const pageTitle = draft ? 'Draft' : forward ? 'Forward' : 'New Message';
 
 	const isEmpty = $derived(
 		!to.trim() && !cc.trim() && !bcc.trim() && !subject.trim() && isHtmlEmpty(html) && attachments.length === 0
 	);
-	const canSend = $derived(Boolean(to.trim()) && Boolean(subject.trim()) &&
-		(!isHtmlEmpty(html) || attachments.length > 0) && !sending && !savingDraft && !attachmentBusy && Boolean(fromAddressId));
+	// Send stays pressable; anything missing is explained when it's pressed.
+	const canSend = $derived(!sending && !savingDraft && !attachmentBusy && Boolean(fromAddressId));
+	const looksReady = $derived(canSend && Boolean(to.trim()) && (!isHtmlEmpty(html) || attachments.length > 0));
 	const draftPayload = $derived({ fromAddressId, to, cc, bcc, subject, html, attachments });
 	let lastSaved = $state.raw<typeof draftPayload | null>(untrack(() => draft ? draftPayload : null));
 	let failedSave = $state.raw<typeof draftPayload | null>(null);
@@ -135,7 +138,8 @@
 			const body = await res.json();
 			if (!res.ok) {
 				if (typeof body.id === 'string') draftId = body.id;
-				error = body.error ?? 'Could not save draft';
+				error = body.error ?? 'Could not save your draft.';
+				errorKind = 'save';
 				failedSave = payload;
 				return false;
 			}
@@ -146,6 +150,7 @@
 			return true;
 		} catch {
 			error = 'Could not save your draft. Check your connection and try again.';
+			errorKind = 'save';
 			failedSave = payload;
 			return false;
 		} finally {
@@ -180,10 +185,14 @@
 	function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (sending || !canSend) return;
+		errorKind = 'other';
+		const problem = recipientProblem({ to, cc, bcc });
+		if (problem) { error = problem; return; }
 		if (isHtmlEmpty(html) && attachments.length === 0) {
-			error = 'Write a message';
+			error = 'Write a message or attach a file before sending.';
 			return;
 		}
+		if (!subject.trim() && !confirm('Send without a subject?')) return;
 
 		sending = true;
 		error = '';
@@ -208,7 +217,7 @@
 					body: JSON.stringify(payload)
 				});
 				const body = await res.json();
-				if (!res.ok) throw new Error(body.error ?? 'Failed to send');
+				if (!res.ok) throw new Error(body.error ?? 'Your message could not be sent. Please try again.');
 				// The page is replaced, so carry any after-send warning to the next one.
 				if (typeof body.warning === 'string') { try { sessionStorage.setItem('mail:flash', body.warning); } catch { /* storage unavailable */ } }
 				window.location.href = '/sent';
@@ -218,6 +227,7 @@
 			},
 			onError: (message) => {
 				error = message;
+				errorKind = 'other';
 				sending = false;
 			}
 		});
@@ -252,23 +262,34 @@
 			</button>
 
 			<div class="compose-toolbar-meta">
-			<span class="saved" role="status">{savingDraft ? 'Saving…' : dirty ? 'Unsaved changes' : savedAt ? `Saved ${savedAt}` : draftId ? 'Draft saved' : ''}</span>
+			<span class="saved" role="status">{sending ? 'Sending…' : savingDraft ? 'Saving…' : dirty ? 'Unsaved changes' : savedAt ? `Saved ${savedAt}` : draftId ? 'Draft saved' : ''}</span>
 			</div>
 
 			<div class="compose-toolbar-actions">
 				<button
 					type="button"
 					class="compose-circle"
-					aria-label="More options"
-					aria-expanded={showExtras}
-					onclick={() => (showExtras = !showExtras)}
+					aria-label="Attach files"
+					title="Attach files"
+					disabled={sending || attachmentBusy}
+					onclick={() => picker?.choose()}
 				>
 					<Icon name="attachment-2" size={18} />
 				</button>
 				<button
+					type="button"
+					class="compose-circle"
+					aria-label="More options"
+					title="Save draft or discard"
+					aria-expanded={showExtras}
+					onclick={() => (showExtras = !showExtras)}
+				>
+					<Icon name="more-2-fill" size={18} />
+				</button>
+				<button
 					type="submit"
 					class="compose-circle send"
-					class:ready={canSend}
+					class:ready={looksReady}
 					aria-label="Send"
 					disabled={!canSend}
 				>
@@ -379,7 +400,7 @@
 		</div>
 
 		{#if error}
-			<p class="compose-error" role="alert">{error} <button type="button" onclick={saveDraft} disabled={savingDraft || sending}>Retry saving</button></p>
+			<p class="compose-error" role="alert">{error}{#if errorKind === 'save'} <button type="button" onclick={saveDraft} disabled={savingDraft || sending}>Retry saving</button>{/if}</p>
 		{/if}
 	</div>
 </form>
