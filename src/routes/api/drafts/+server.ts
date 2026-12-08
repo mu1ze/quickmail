@@ -15,6 +15,7 @@ type DraftBody = {
 	text?: string;
 	html?: string;
 	attachments?: OutboundAttachmentInput[];
+	replyToEmailId?: string;
 };
 
 /** Create or update a draft. Drafts never touch Resend. */
@@ -42,7 +43,8 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
 			subject: body.subject?.trim() ?? '',
 			bodyText: body.text ?? null,
 			bodyHtml: body.html ?? null,
-			domainId: from.domain_id
+			domainId: from.domain_id,
+			replyToEmailId: body.replyToEmailId ?? null
 		});
 		savedId = id;
 		if (body.attachments !== undefined) {

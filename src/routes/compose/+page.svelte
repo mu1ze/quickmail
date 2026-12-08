@@ -252,7 +252,7 @@
 	<title>{pageTitle} — Mail</title>
 </svelte:head>
 
-<form class="compose-page compose-fullscreen" onsubmit={submit}>
+<form class="compose-page compose-fullscreen" novalidate onsubmit={submit}>
 	<div class="compose-sheet">
 		<div class="compose-grab" aria-hidden="true"></div>
 
@@ -375,7 +375,6 @@
 					id="compose-subject"
 					type="text"
 					bind:value={subject}
-					required
 					maxlength={200}
 					disabled={sending}
 					class="compose-input"

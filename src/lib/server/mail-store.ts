@@ -1052,6 +1052,8 @@ export type DraftInput = {
 	bodyText?: string | null;
 	bodyHtml?: string | null;
 	domainId?: string | null;
+	/** Set on a reply written inside a conversation; links the draft back to it. */
+	replyToEmailId?: string | null;
 };
 
 /** Creates or updates a draft; drafts are outbound rows Resend never saw. */
@@ -1094,7 +1096,7 @@ export async function saveDraft(
 		}
 	}
 
-	return insertEmail(db, {
+	const id = await insertEmail(db, {
 		userId,
 		direction: 'outbound',
 		from: input.from,
@@ -1108,6 +1110,32 @@ export async function saveDraft(
 		status: 'draft',
 		isRead: true
 	});
+	// Linked after insert so the draft keeps its own thread and never merges
+	// into the conversation in mailbox lists.
+	if (input.replyToEmailId) {
+		await db
+			.prepare(
+				`UPDATE emails SET reply_to_email_id = ?
+				 WHERE id = ? AND user_id = ? AND EXISTS (SELECT 1 FROM emails p WHERE p.id = ? AND p.user_id = ?)`
+			)
+			.bind(input.replyToEmailId, id, userId, input.replyToEmailId, userId)
+			.run();
+	}
+	return id;
+}
+
+/** The newest unsent reply the user started inside this conversation, if any. */
+export async function getReplyDraft(db: D1Database, userId: string, threadId: string): Promise<EmailRow | null> {
+	return (
+		(await db
+			.prepare(
+				`SELECT d.* FROM emails d JOIN emails p ON p.id = d.reply_to_email_id AND p.user_id = d.user_id
+				 WHERE d.user_id = ? AND d.status = 'draft' AND d.deleted_at IS NULL AND COALESCE(p.thread_id, p.id) = ?
+				 ORDER BY d.created_at DESC LIMIT 1`
+			)
+			.bind(userId, threadId)
+			.first<EmailRow>()) ?? null
+	);
 }
 
 export async function getDraft(

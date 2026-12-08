@@ -1,3 +1,4 @@
+import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { getDraft, getEmailForUser } from '$lib/server/mail-store';
 import { listSignatures } from '$lib/server/email-signature';
@@ -11,6 +12,9 @@ export const load: PageServerLoad = async ({ locals, platform, url }) => {
 
 	const draft =
 		draftId && db && locals.user ? await getDraft(db, locals.user.id, draftId) : null;
+
+	// A reply started inside a conversation reopens there, so it stays threaded.
+	if (draft?.reply_to_email_id) throw redirect(303, `/mail/${draft.reply_to_email_id}`);
 
 	const source =
 		!draft && forwardId && db && locals.user
