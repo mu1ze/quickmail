@@ -43,6 +43,9 @@ export type SignatureLive = {
 
 export type SignatureLiveImages = { available: BakedImage | null; away: BakedImage | null; ooo: BakedImage | null };
 
+/** The baked images drawn again on the other theme's background, so the card can follow the reader's theme. */
+export type SignatureOpposite = { motion: BakedImage | null; scriptImage: BakedImage | null; liveImages: SignatureLiveImages };
+
 export type SignatureSocial = {
 	kind: SignatureSocialKind;
 	url: string;
@@ -72,6 +75,8 @@ export type SignatureConfig = {
 	scriptImage: BakedImage | null;
 	live: SignatureLive;
 	liveImages: SignatureLiveImages;
+	/** `motion`, `scriptImage` and `liveImages` baked on the other theme (dark when `matte` is light). */
+	opposite: SignatureOpposite;
 };
 
 export const DEFAULT_SIGNATURE_ACCENT = '#1a1a1a';
@@ -109,7 +114,8 @@ export const EMPTY_SIGNATURE: SignatureConfig = {
 	script: { enabled: false, font: 'vibes', loop: false },
 	scriptImage: null,
 	live: { enabled: false, tz: 'UTC', start: 9 * 60, end: 17 * 60, days: [1, 2, 3, 4, 5], city: '', oooFrom: '', oooTo: '' },
-	liveImages: { available: null, away: null, ooo: null }
+	liveImages: { available: null, away: null, ooo: null },
+	opposite: { motion: null, scriptImage: null, liveImages: { available: null, away: null, ooo: null } }
 };
 
 export function escapeSignatureHtml(value: string): string {
@@ -207,6 +213,10 @@ function sanitizeLive(input: Partial<SignatureLive> | undefined): SignatureLive 
 	};
 }
 
+function sanitizeLiveImages(input: Partial<SignatureLiveImages> | undefined): SignatureLiveImages {
+	return { available: sanitizeBaked(input?.available), away: sanitizeBaked(input?.away), ooo: sanitizeBaked(input?.ooo) };
+}
+
 export function sanitizeSignatureConfig(input: Partial<SignatureConfig> | null | undefined): SignatureConfig {
 	const socials: SignatureSocial[] = [];
 	if (Array.isArray(input?.socials)) {
@@ -245,10 +255,11 @@ export function sanitizeSignatureConfig(input: Partial<SignatureConfig> | null |
 		},
 		scriptImage: sanitizeBaked(input?.scriptImage),
 		live: sanitizeLive(input?.live),
-		liveImages: {
-			available: sanitizeBaked(input?.liveImages?.available),
-			away: sanitizeBaked(input?.liveImages?.away),
-			ooo: sanitizeBaked(input?.liveImages?.ooo)
+		liveImages: sanitizeLiveImages(input?.liveImages),
+		opposite: {
+			motion: sanitizeBaked(input?.opposite?.motion),
+			scriptImage: sanitizeBaked(input?.opposite?.scriptImage),
+			liveImages: sanitizeLiveImages(input?.opposite?.liveImages)
 		}
 	};
 }
@@ -317,8 +328,45 @@ export function signatureAssetUrl(origin: string, assetId: string): string {
 	return `${base}/s/${assetId}`;
 }
 
-function linkStyle(accent: string): string {
-	return `color:${accent};text-decoration:none;`;
+/**
+ * Card and text colours per theme. `bg` is also the matte the baked GIFs are
+ * painted on, so images and card are always the same colour.
+ */
+export const SIGNATURE_THEMES: Record<SignatureMatte, { bg: string; text: string; sep: string; fallbackInk: string }> = {
+	light: { bg: '#ffffff', text: '#555555', sep: '#888888', fallbackInk: '#1a1a1a' },
+	dark: { bg: '#1f1f1f', text: '#c4c4c4', sep: '#8a8a8a', fallbackInk: '#f2f2f2' }
+};
+
+export function oppositeMatte(matte: SignatureMatte): SignatureMatte {
+	return matte === 'light' ? 'dark' : 'light';
+}
+
+function luminance(hex: string): number {
+	const n = parseInt(hex.slice(1), 16);
+	const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map((v) => {
+		const c = v / 255;
+		return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	});
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** The accent when it reads on this theme's card, otherwise a neutral ink (a near-black accent on a dark card). */
+export function inkFor(accent: string, theme: SignatureMatte): string {
+	const safe = sanitizeAccent(accent);
+	const t = SIGNATURE_THEMES[theme];
+	const [hi, lo] = [luminance(safe), luminance(t.bg)].sort((a, b) => b - a);
+	return (hi + 0.05) / (lo + 0.05) >= 3 ? safe : t.fallbackInk;
+}
+
+type Look = { theme: SignatureMatte; ink: string; text: string; sep: string };
+
+function lookFor(accent: string, theme: SignatureMatte): Look {
+	const t = SIGNATURE_THEMES[theme];
+	return { theme, ink: inkFor(accent, theme), text: t.text, sep: t.sep };
+}
+
+function linkStyle(ink: string): string {
+	return `color:${ink};text-decoration:none;`;
 }
 
 function fontStack(): string {
@@ -334,46 +382,42 @@ function displayHost(url: string): string {
 	}
 }
 
-function detailsHtml(config: SignatureConfig): string {
-	const accent = config.accent;
+/** Typed details. The qm-sig-* classes let the theme style recolour them for the other theme. */
+function detailsHtml(config: SignatureConfig, look: Look): string {
 	const font = fontStack();
+	const link = `class="qm-sig-ink" style="${linkStyle(look.ink)}"`;
 	const rows: string[] = [];
 
 	if (config.name) {
 		rows.push(
-			`<div style="font-family:${font};font-size:15px;line-height:20px;font-weight:bold;color:${accent};">${escapeSignatureHtml(config.name)}</div>`
+			`<div class="qm-sig-ink" style="font-family:${font};font-size:15px;line-height:20px;font-weight:bold;color:${look.ink};">${escapeSignatureHtml(config.name)}</div>`
 		);
 	}
 
 	const role = [config.title, config.company].filter(Boolean).join(' · ');
 	if (role) {
 		rows.push(
-			`<div style="font-family:${font};font-size:13px;line-height:18px;color:#555555;">${escapeSignatureHtml(role)}</div>`
+			`<div class="qm-sig-text" style="font-family:${font};font-size:13px;line-height:18px;color:${look.text};">${escapeSignatureHtml(role)}</div>`
 		);
 	}
 
 	if (config.phone) {
 		const tel = config.phone.replace(/[^\d+]/g, '');
 		rows.push(
-			`<div style="font-family:${font};font-size:13px;line-height:18px;color:#555555;"><a href="tel:${escapeSignatureHtml(tel)}" style="${linkStyle(accent)}">${escapeSignatureHtml(config.phone)}</a></div>`
+			`<div style="font-family:${font};font-size:13px;line-height:18px;"><a href="tel:${escapeSignatureHtml(tel)}" ${link}>${escapeSignatureHtml(config.phone)}</a></div>`
 		);
 	}
 
 	if (config.website) {
 		rows.push(
-			`<div style="font-family:${font};font-size:13px;line-height:18px;"><a href="${escapeSignatureHtml(config.website)}" style="${linkStyle(accent)}">${escapeSignatureHtml(displayHost(config.website))}</a></div>`
+			`<div style="font-family:${font};font-size:13px;line-height:18px;"><a href="${escapeSignatureHtml(config.website)}" ${link}>${escapeSignatureHtml(displayHost(config.website))}</a></div>`
 		);
 	}
 
 	if (config.socials.length > 0) {
 		const links = config.socials
-			.map(
-				(social) =>
-					`<a href="${escapeSignatureHtml(social.url)}" style="${linkStyle(accent)}">${escapeSignatureHtml(SOCIAL_LABELS[social.kind])}</a>`
-			)
-			.join(
-				`<span style="font-family:${font};font-size:13px;color:#888888;"> · </span>`
-			);
+			.map((social) => `<a href="${escapeSignatureHtml(social.url)}" ${link}>${escapeSignatureHtml(SOCIAL_LABELS[social.kind])}</a>`)
+			.join(`<span class="qm-sig-sep" style="font-family:${font};font-size:13px;color:${look.sep};"> · </span>`);
 		rows.push(`<div style="font-family:${font};font-size:13px;line-height:18px;">${links}</div>`);
 	}
 
@@ -395,6 +439,36 @@ function detailsText(config: SignatureConfig): string {
 
 function wrapTable(inner: string): string {
 	return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:${fontStack()};"><tbody>${inner}</tbody></table>`;
+}
+
+/**
+ * The whole signature as one solid block in the theme's colour, so text and the
+ * matte of every baked image always sit on the same background.
+ */
+function card(inner: string, theme: SignatureMatte, scope: string): string {
+	const bg = SIGNATURE_THEMES[theme].bg;
+	const cls = scope ? `qm-sig-card ${scope}` : 'qm-sig-card';
+	return `<table role="presentation" class="${cls}" cellpadding="0" cellspacing="0" border="0" bgcolor="${bg}" style="border-collapse:separate;background-color:${bg};border-radius:10px;font-family:${fontStack()};"><tbody><tr><td style="padding:14px 16px;">${inner}</td></tr></tbody></table>`;
+}
+
+/**
+ * Switches the card to the other theme when the reader's mail app says it is
+ * using it (Apple Mail, iOS Mail, Outlook for Mac/iOS, Thunderbird…). Apps
+ * that ignore this keep the card as sent. Inputs are a fixed enum and
+ * validated hex colours, so no user string reaches the stylesheet.
+ */
+function themeStyle(scope: string, other: Look): string {
+	const show = '{display:block!important;max-height:none!important;overflow:visible!important}';
+	const swap = (prefix: string) => `${prefix}.${scope} .qm-sig-p{display:none!important}${prefix}.${scope} .qm-sig-o${show}`;
+	const rules =
+		`.${scope}{background-color:${SIGNATURE_THEMES[other.theme].bg}!important}` +
+		`.${scope} .qm-sig-ink{color:${other.ink}!important}` +
+		`.${scope} .qm-sig-text{color:${other.text}!important}` +
+		`.${scope} .qm-sig-sep{color:${other.sep}!important}` +
+		swap('');
+	// Outlook.com darkens the card itself and marks it; follow it so the images match.
+	const outlook = other.theme === 'dark' ? swap('[data-ogsb]') : '';
+	return `<style>@media (prefers-color-scheme:${other.theme}){${rules}}${outlook}</style>`;
 }
 
 /** Keyframe bodies per preset. `ACCENT` is swapped for the sanitized accent hex. */
@@ -464,40 +538,78 @@ export type CompileOptions = {
 	/** Show the live badge for `now` directly instead of linking the server endpoint. */
 	preview?: boolean;
 	now?: Date;
+	/** Render the card as a reader on this theme sees it, with no theme switching. */
+	theme?: SignatureMatte;
 };
+
+type Render = {
+	resolve: (id: string) => string;
+	origin: string;
+	options: CompileOptions;
+	look: Look;
+	/** Emit both image sets and let the reader's theme choose. */
+	adaptive: boolean;
+	/** Non-adaptive preview of the other theme: show the opposite images. */
+	flip: boolean;
+};
+
+type Shot = { image: BakedImage; url: string };
 
 function bakedImg(image: BakedImage, url: string, alt: string): string {
 	return `<img src="${escapeSignatureHtml(url)}" width="${image.w}" height="${image.h}" alt="${escapeSignatureHtml(alt)}" style="display:block;border:0;width:${image.w}px;height:${image.h}px;">`;
 }
 
-/** The rendered name, the typed details, then the live badge. */
-function detailsBlock(config: SignatureConfig, resolve: (id: string) => string, origin: string, options: CompileOptions): string {
-	const parts: string[] = [];
-	if (config.script.enabled && config.scriptImage) {
-		parts.push(`<div style="padding-bottom:4px;">${bakedImg(config.scriptImage, resolve(config.scriptImage.id), config.name || 'Signature')}</div>`);
+function shot(image: BakedImage | null, r: Render): Shot | null {
+	return image ? { image, url: r.resolve(image.id) } : null;
+}
+
+/** One baked image, with its other-theme twin hidden until the theme style reveals it. */
+function variant(primary: Shot, opposite: Shot | null, alt: string, r: Render): string {
+	if (!r.adaptive) {
+		const pick = r.flip && opposite ? opposite : primary;
+		return bakedImg(pick.image, pick.url, alt);
 	}
-	parts.push(detailsHtml(config));
-	const live = liveBadge(config, resolve, origin, options);
+	const main = bakedImg(primary.image, primary.url, alt);
+	if (!opposite) return main;
+	return (
+		`<div class="qm-sig-p">${main}</div>` +
+		`<div class="qm-sig-o" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${bakedImg(opposite.image, opposite.url, alt)}</div>`
+	);
+}
+
+/** The rendered name, the typed details, then the live badge. */
+function detailsBlock(config: SignatureConfig, r: Render): string {
+	const parts: string[] = [];
+	const script = config.script.enabled ? shot(config.scriptImage, r) : null;
+	if (script) {
+		parts.push(`<div style="padding-bottom:4px;">${variant(script, shot(config.opposite.scriptImage, r), config.name || 'Signature', r)}</div>`);
+	}
+	parts.push(detailsHtml(config, r.look));
+	const live = liveBadge(config, r);
 	if (live) parts.push(`<div style="padding-top:8px;">${live}</div>`);
 	return parts.join('');
 }
 
-function liveBadge(config: SignatureConfig, resolve: (id: string) => string, origin: string, options: CompileOptions): string {
-	const { live, liveImages } = config;
-	if (!live.enabled || !liveImages.available || !liveImages.away) return '';
-	const hasOoo = Boolean(liveImages.ooo && live.oooFrom && live.oooTo);
-	if (options.preview) {
-		const state = pickLiveState(options.now ?? new Date(), live, hasOoo);
-		const image = (state === 'ooo' ? liveImages.ooo : liveImages[state]) ?? liveImages.away;
-		return bakedImg(image, resolve(image.id), 'Availability');
+function liveShot(config: SignatureConfig, images: SignatureLiveImages, r: Render): Shot | null {
+	const { live } = config;
+	if (!images.available || !images.away) return null;
+	const hasOoo = Boolean(images.ooo && live.oooFrom && live.oooTo);
+	if (r.options.preview) {
+		const state = pickLiveState(r.options.now ?? new Date(), live, hasOoo);
+		const image = (state === 'ooo' ? images.ooo : images[state]) ?? images.away;
+		return { image, url: r.resolve(image.id) };
 	}
-	if (!origin) return '';
-	const path = liveStatusPath(
-		{ available: liveImages.available.id, away: liveImages.away.id, ooo: hasOoo ? liveImages.ooo!.id : null },
-		live
-	);
+	if (!r.origin) return null;
+	const path = liveStatusPath({ available: images.available.id, away: images.away.id, ooo: hasOoo ? images.ooo!.id : null }, live);
 	// Every state is rendered at the same size, so the layout never shifts between opens.
-	return bakedImg(liveImages.available, `${origin.replace(/\/$/, '')}${path}`, 'Availability');
+	return { image: images.available, url: `${r.origin.replace(/\/$/, '')}${path}` };
+}
+
+function liveBadge(config: SignatureConfig, r: Render): string {
+	if (!config.live.enabled) return '';
+	const primary = liveShot(config, config.liveImages, r);
+	if (!primary) return '';
+	return variant(primary, liveShot(config, config.opposite.liveImages, r), 'Availability', r);
 }
 
 export function compileSignature(
@@ -514,7 +626,17 @@ export function compileSignature(
 	}
 
 	const resolve = options.assetUrl ?? ((id: string) => (origin ? signatureAssetUrl(origin, id) : ''));
-	const details = detailsBlock(sanitized, resolve, origin, options);
+	const fallback = sanitized.matte;
+	const shown = options.theme ?? fallback;
+	const r: Render = {
+		resolve,
+		origin,
+		options,
+		look: lookFor(sanitized.accent, shown),
+		adaptive: !options.theme,
+		flip: shown !== fallback
+	};
+	const details = detailsBlock(sanitized, r);
 	const text = detailsText(sanitized);
 
 	const photoUrl =
@@ -522,43 +644,42 @@ export function compileSignature(
 	const logoUrl =
 		sanitized.layout === 'logo' && sanitized.logoId ? resolve(sanitized.logoId) : '';
 	// A baked animation replaces the still image; CSS motion is only a fallback for older signatures.
-	const motion = sanitized.animation !== 'none' ? sanitized.motion : null;
+	const motion = sanitized.animation !== 'none' ? shot(sanitized.motion, r) : null;
+	const motionHtml = motion ? variant(motion, shot(sanitized.opposite.motion, r), '', r) : '';
 
 	// A photo/logo can stand on its own — an animated mark is a valid sign-off
 	// with no words. Only bail when there is neither an image nor any detail.
 	if (!details && !photoUrl && !logoUrl) return { html: '', text: '' };
 
+	let body = details;
+	let css = '';
 	if (photoUrl) {
 		const detailsCell = details ? `<td valign="top">${details}</td>` : '';
 		const pad = details ? 'padding-right:14px;' : '';
-		if (motion) {
-			return { html: wrapTable(`<tr><td valign="top" style="${pad}">${bakedImg(motion, resolve(motion.id), '')}</td>${detailsCell}</tr>`), text };
+		let image = motionHtml;
+		if (!motion) {
+			const anim = buildImageAnimation(sanitized.animation, sanitized.photoId as string, sanitized.accent);
+			css = anim.style;
+			const classAttr = anim.className ? ` class="${anim.className}"` : '';
+			image = `<img${classAttr} src="${escapeSignatureHtml(photoUrl)}" width="72" height="72" alt="" style="display:block;border:0;width:72px;height:72px;object-fit:cover;">`;
 		}
-		const css = buildImageAnimation(sanitized.animation, sanitized.photoId as string, sanitized.accent);
-		const classAttr = css.className ? ` class="${css.className}"` : '';
-		const html =
-			css.style +
-			wrapTable(
-				`<tr><td valign="top" style="${pad}"><img${classAttr} src="${escapeSignatureHtml(photoUrl)}" width="72" height="72" alt="" style="display:block;border:0;width:72px;height:72px;object-fit:cover;"></td>${detailsCell}</tr>`
-			);
-		return { html, text };
-	}
-
-	if (logoUrl) {
+		body = wrapTable(`<tr><td valign="top" style="${pad}">${image}</td>${detailsCell}</tr>`);
+	} else if (logoUrl) {
 		const detailsRow = details ? `<tr><td>${details}</td></tr>` : '';
 		const pad = details ? 'padding-bottom:10px;' : '';
-		if (motion) {
-			return { html: wrapTable(`<tr><td style="${pad}">${bakedImg(motion, resolve(motion.id), '')}</td></tr>${detailsRow}`), text };
+		let image = motionHtml;
+		if (!motion) {
+			const anim = buildImageAnimation(sanitized.animation, sanitized.logoId as string, sanitized.accent);
+			css = anim.style;
+			const classAttr = anim.className ? ` class="${anim.className}"` : '';
+			image = `<img${classAttr} src="${escapeSignatureHtml(logoUrl)}" alt="" height="36" style="display:block;border:0;max-height:36px;height:36px;width:auto;">`;
 		}
-		const css = buildImageAnimation(sanitized.animation, sanitized.logoId as string, sanitized.accent);
-		const classAttr = css.className ? ` class="${css.className}"` : '';
-		const html =
-			css.style +
-			wrapTable(
-				`<tr><td style="${pad}"><img${classAttr} src="${escapeSignatureHtml(logoUrl)}" alt="" height="36" style="display:block;border:0;max-height:36px;height:36px;width:auto;"></td></tr>${detailsRow}`
-			);
-		return { html, text };
+		body = wrapTable(`<tr><td style="${pad}">${image}</td></tr>${detailsRow}`);
 	}
 
-	return { html: wrapTable(`<tr><td>${details}</td></tr>`), text };
+	if (!r.adaptive) return { html: css + card(body, shown, ''), text };
+	// Scoped per theme and accent, so two signatures on one page never restyle each other.
+	const scope = `qm-sig-${fallback}-${sanitized.accent.slice(1)}`;
+	const theme = themeStyle(scope, lookFor(sanitized.accent, oppositeMatte(fallback)));
+	return { html: css + theme + card(body, fallback, scope), text };
 }

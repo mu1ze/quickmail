@@ -5,6 +5,8 @@
 	import SignaturePreview from './SignaturePreview.svelte';
 	import {
 		compileSignature,
+		inkFor,
+		oppositeMatte,
 		parseSignatureConfig,
 		serializeSignatureConfig,
 		type BakedImage,
@@ -12,6 +14,8 @@
 		type SignatureConfig,
 		type SignatureLayout,
 		type SignatureLive,
+		type SignatureLiveImages,
+		type SignatureMatte,
 		type SignatureScriptFont,
 		type SignatureSocialKind
 	} from '$lib/signature-template';
@@ -50,37 +54,57 @@
 	let rendering = $state(0);
 	let renderError = $state('');
 
+	/** Which reader the preview shows; the sent card follows each reader's own theme. */
+	let previewTheme = $state<SignatureMatte>(parseSignatureConfig(value).matte);
+
 	const compiled = $derived(
 		compileSignature(config, $page.url.origin, {
 			preview: true,
+			theme: previewTheme,
 			assetUrl: (id) => pending[id]?.url ?? `${$page.url.origin}/s/${id}`
 		})
 	);
 
-	// What each baked image should be rendered from; when it differs from the stored key, re-render.
+	// What each baked image is rendered from. Each is baked once per theme, keyed `${base}|${theme}`.
 	const motionSource = $derived(
 		config.layout === 'photo' ? config.photoId : config.layout === 'logo' ? config.logoId : null
 	);
-	const motionKey = $derived(
+	const motionBase = $derived(
 		config.animation !== 'none' && motionSource
-			? [config.layout, config.animation, motionSource, config.accent, config.matte].join('|')
+			? [config.layout, config.animation, motionSource, config.accent].join('|')
 			: ''
 	);
-	const scriptKey = $derived(
+	const scriptBase = $derived(
 		config.layout !== 'plain' && config.script.enabled && config.name.trim()
-			? [config.name.trim(), config.script.font, config.script.loop, config.accent, config.matte].join('|')
+			? [config.name.trim(), config.script.font, config.script.loop, config.accent].join('|')
 			: ''
 	);
-	const liveKey = $derived(
-		config.layout !== 'plain' && config.live.enabled
-			? [JSON.stringify(liveBadgeLabels(config.live)), config.matte].join('|')
-			: ''
+	const liveBase = $derived(
+		config.layout !== 'plain' && config.live.enabled ? JSON.stringify(liveBadgeLabels(config.live)) : ''
 	);
 
 	function keep(rendered: Rendered, key: string): BakedImage {
 		const id = crypto.randomUUID();
 		pending = { ...pending, [id]: { blob: rendered.blob, url: URL.createObjectURL(rendered.blob) } };
 		return { id, w: rendered.w, h: rendered.h, key };
+	}
+
+	type Slot = 'motion' | 'scriptImage' | 'liveImages';
+	type SlotValue = BakedImage | SignatureLiveImages | null;
+
+	function keyOf(value: SlotValue): string | undefined {
+		if (!value) return undefined;
+		return 'available' in value ? value.available?.key : value.key;
+	}
+
+	/** The card's own theme keeps its images at the top level; the other theme's live in `opposite`. */
+	function slot(kind: Slot, theme: SignatureMatte): SlotValue {
+		return theme === config.matte ? config[kind] : config.opposite[kind];
+	}
+
+	function place(kind: Slot, theme: SignatureMatte, value: SlotValue) {
+		if (theme === config.matte) patch({ [kind]: value } as Partial<SignatureConfig>);
+		else patch({ opposite: { ...config.opposite, [kind]: value } });
 	}
 
 	/** Renders whatever is out of date. Results for a key that changed meanwhile are dropped. */
@@ -96,37 +120,47 @@
 				rendering--;
 			}
 		};
+		/** Reuses an image already baked for a theme (switching the card colour just swaps them), else renders it. */
+		const sync = (kind: Slot, base: string, current: () => string, render: (theme: SignatureMatte, key: string) => Promise<SlotValue>) => {
+			const pool = [config[kind], config.opposite[kind]];
+			for (const theme of [config.matte, oppositeMatte(config.matte)]) {
+				const key = `${base}|${theme}`;
+				const match = pool.find((value) => keyOf(value) === key);
+				if (match) {
+					if (slot(kind, theme) !== match) place(kind, theme, match);
+					continue;
+				}
+				jobs.push(run(async () => {
+					const value = await render(theme, key);
+					if (current() === base) place(kind, theme, value);
+				}));
+			}
+		};
 		renderError = '';
-		const mKey = motionKey;
-		if (mKey && config.motion?.key !== mKey && motionSource) {
+
+		if (motionBase && motionSource) {
 			const source = `/s/${motionSource}`;
 			const effect = config.animation as Exclude<SignatureAnimation, 'none'>;
-			const isPhoto = config.layout === 'photo';
-			jobs.push(run(async () => {
-				const out = await (isPhoto ? renderPhotoMotion : renderLogoMotion)(source, effect, config.accent, config.matte);
-				if (motionKey === mKey) patch({ motion: keep(out, mKey) });
-			}));
-		} else if (!mKey && config.motion) {
-			patch({ motion: null });
+			const renderMotion = config.layout === 'photo' ? renderPhotoMotion : renderLogoMotion;
+			const accent = config.accent;
+			sync('motion', motionBase, () => motionBase, async (theme, key) => keep(await renderMotion(source, effect, inkFor(accent, theme), theme), key));
+		} else if (config.motion || config.opposite.motion) {
+			patch({ motion: null, opposite: { ...config.opposite, motion: null } });
 		}
-		const sKey = scriptKey;
-		if (sKey && config.scriptImage?.key !== sKey) {
-			const { name, accent, matte, script } = config;
-			jobs.push(run(async () => {
-				const out = await renderHandwrittenName(name.trim(), script.font, accent, matte, script.loop);
-				if (scriptKey === sKey) patch({ scriptImage: keep(out, sKey) });
-			}));
+
+		if (scriptBase) {
+			const { name, accent, script } = config;
+			sync('scriptImage', scriptBase, () => scriptBase, async (theme, key) =>
+				keep(await renderHandwrittenName(name.trim(), script.font, inkFor(accent, theme), theme, script.loop), key)
+			);
 		}
-		const lKey = liveKey;
-		if (lKey && config.liveImages.available?.key !== lKey) {
+
+		if (liveBase) {
 			const live = config.live;
-			const matte = config.matte;
-			jobs.push(run(async () => {
-				const out = await renderLiveBadges(live, matte);
-				if (liveKey === lKey) {
-					patch({ liveImages: { available: keep(out.available, lKey), away: keep(out.away, lKey), ooo: keep(out.ooo, lKey) } });
-				}
-			}));
+			sync('liveImages', liveBase, () => liveBase, async (theme, key) => {
+				const out = await renderLiveBadges(live, theme);
+				return { available: keep(out.available, key), away: keep(out.away, key), ooo: keep(out.ooo, key) };
+			});
 		}
 		await Promise.all(jobs);
 	}
@@ -134,7 +168,7 @@
 	let renderTimer: ReturnType<typeof setTimeout> | undefined;
 	$effect(() => {
 		// Re-run whenever any render input changes; wait for typing to settle.
-		void [motionKey, scriptKey, liveKey];
+		void [motionBase, scriptBase, liveBase, config.matte];
 		clearTimeout(renderTimer);
 		renderTimer = setTimeout(() => void renderStale(), 450);
 		return () => clearTimeout(renderTimer);
@@ -160,14 +194,19 @@
 			if (!image || !pending[image.id]) return image;
 			return { ...image, id: await uploadBlob(pending[image.id].blob) };
 		};
-		const [motion, scriptImage, available, away, ooo] = await Promise.all([
+		const swapLive = async (images: SignatureLiveImages): Promise<SignatureLiveImages> => {
+			const [available, away, ooo] = await Promise.all([swap(images.available), swap(images.away), swap(images.ooo)]);
+			return { available, away, ooo };
+		};
+		const [motion, scriptImage, liveImages, oppMotion, oppScript, oppLive] = await Promise.all([
 			swap(config.motion),
 			swap(config.scriptImage),
-			swap(config.liveImages.available),
-			swap(config.liveImages.away),
-			swap(config.liveImages.ooo)
+			swapLive(config.liveImages),
+			swap(config.opposite.motion),
+			swap(config.opposite.scriptImage),
+			swapLive(config.opposite.liveImages)
 		]);
-		patch({ motion, scriptImage, liveImages: { available, away, ooo } });
+		patch({ motion, scriptImage, liveImages, opposite: { motion: oppMotion, scriptImage: oppScript, liveImages: oppLive } });
 		return serializeSignatureConfig(config);
 	}
 
@@ -194,11 +233,13 @@
 
 	function withoutPending(next: SignatureConfig): SignatureConfig {
 		const drop = (image: BakedImage | null) => (image && pending[image.id] ? null : image);
+		const dropLive = (images: SignatureLiveImages) => ({ available: drop(images.available), away: drop(images.away), ooo: drop(images.ooo) });
 		return {
 			...next,
 			motion: drop(next.motion),
 			scriptImage: drop(next.scriptImage),
-			liveImages: { available: drop(next.liveImages.available), away: drop(next.liveImages.away), ooo: drop(next.liveImages.ooo) }
+			liveImages: dropLive(next.liveImages),
+			opposite: { motion: drop(next.opposite.motion), scriptImage: drop(next.opposite.scriptImage), liveImages: dropLive(next.opposite.liveImages) }
 		};
 	}
 
@@ -524,10 +565,10 @@
 			<div class="extra">
 				<div class="extra-head">
 					<span class="extra-text">
-						<span class="extra-title">Email background</span>
-						<span class="section-note">Animated images are drawn on this colour. Pick what most of your readers use.</span>
+						<span class="extra-title">Card colour</span>
+						<span class="section-note">Your signature is one solid card. Apple Mail, iOS Mail and Outlook switch it to match each reader's light or dark mode; Gmail can't tell, so it shows this one. Dark also stays intact in Gmail's dark mode.</span>
 					</span>
-					<div class="segmented" role="radiogroup" aria-label="Email background">
+					<div class="segmented" role="radiogroup" aria-label="Card colour">
 						<button type="button" role="radio" aria-checked={config.matte === 'light'} {disabled} onclick={() => patch({ matte: 'light' })}>Light</button>
 						<button type="button" role="radio" aria-checked={config.matte === 'dark'} {disabled} onclick={() => patch({ matte: 'dark' })}>Dark</button>
 					</div>
@@ -631,9 +672,17 @@
 	{/if}
 
 	<div class="preview-block">
-		<span class="label">Sent as {#if rendering}<span class="render-note" aria-live="polite">Rendering…</span>{/if}</span>
+		<div class="preview-head">
+			<span class="label">Sent as {#if rendering}<span class="render-note" aria-live="polite">Rendering…</span>{/if}</span>
+			{#if config.layout !== 'plain'}
+				<div class="segmented" role="radiogroup" aria-label="Preview for a reader in">
+					<button type="button" role="radio" aria-checked={previewTheme === 'light'} onclick={() => (previewTheme = 'light')}>Light mode</button>
+					<button type="button" role="radio" aria-checked={previewTheme === 'dark'} onclick={() => (previewTheme = 'dark')}>Dark mode</button>
+				</div>
+			{/if}
+		</div>
 		{#if renderError}<p class="error" role="alert">{renderError}</p>{/if}
-		<SignaturePreview html={compiled.html} dark={config.matte === 'dark'} empty="Nothing will be appended yet." />
+		<SignaturePreview html={compiled.html} dark={previewTheme === 'dark'} empty="Nothing will be appended yet." />
 	</div>
 
 	{#if onsave}
@@ -795,6 +844,14 @@
 	.preview-block {
 		display: flex;
 		flex-direction: column;
+		gap: 0.5rem;
+	}
+
+	.preview-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
 		gap: 0.5rem;
 	}
 

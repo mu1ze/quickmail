@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
 	compileSignature,
+	inkFor,
 	isSignatureEmpty,
 	parseSignatureConfig,
 	sanitizeHttpUrl,
@@ -83,7 +84,7 @@ describe('signature templates', () => {
 		assert.match(html, /Ada &lt;Corp&gt;/);
 		assert.doesNotMatch(html, /<Ada <Corp>>/);
 		assert.doesNotMatch(html, /display:\s*flex/);
-		assert.doesNotMatch(html, /<style/);
+		assert.doesNotMatch(html, /@keyframes|prefers-reduced-motion/);
 		assert.match(text, /Ada <Corp>/);
 		assert.match(text, /https:\/\/ada\.test/);
 	});
@@ -245,7 +246,7 @@ describe('signature templates', () => {
 			'https://mail.example.com'
 		);
 		assert.match(html, new RegExp(`<img src="https://mail.example.com/s/${bakedId}" width="88" height="88"`));
-		assert.doesNotMatch(html, /<style|class=|@keyframes/);
+		assert.doesNotMatch(html, /@keyframes|class="qm-sig-shatter/);
 	});
 
 	test('unknown animation values fall back to none (no style block)', () => {
@@ -255,8 +256,8 @@ describe('signature templates', () => {
 		);
 		assert.equal(config.animation, 'none');
 		const { html } = compileSignature(config, 'https://mail.example.com');
-		assert.doesNotMatch(html, /<style/);
-		assert.doesNotMatch(html, /class="qm-sig/);
+		assert.doesNotMatch(html, /@keyframes/);
+		assert.doesNotMatch(html, /<img class="qm-sig/);
 	});
 
 	test('omits images when no origin is available', () => {
@@ -294,7 +295,7 @@ describe('signature effects', () => {
 	test('a baked animation replaces the still photo and its CSS', () => {
 		const { html } = compileSignature(parseSignatureConfig(JSON.stringify({ ...base, motion: baked(2) })), 'https://mail.example');
 		assert.match(html, new RegExp(`/s/${id(2)}`));
-		assert.doesNotMatch(html, /<style>/);
+		assert.doesNotMatch(html, /@keyframes/);
 		assert.doesNotMatch(html, new RegExp(`/s/${id(1)}`));
 	});
 
@@ -336,5 +337,78 @@ describe('signature effects', () => {
 		assert.equal(config.scriptImage, null);
 		assert.equal(config.live.tz, 'UTC');
 		assert.equal(config.live.start, 540);
+	});
+});
+
+describe('signature card and reader theme', () => {
+	const id = (n: number) => `${n}${n}${n}${n}${n}${n}${n}${n}-${n}${n}${n}${n}-4${n}${n}${n}-8${n}${n}${n}-${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}${n}`;
+	const baked = (n: number, w = 88, h = 88) => ({ id: id(n), w, h, key: 'k' });
+	const base = { version: 1 as const, layout: 'stacked' as const, name: 'Ada', title: 'CTO', company: 'AE', accent: '#1a1a1a' };
+
+	test('the whole signature sits in one card painted the matte colour', () => {
+		const light = compileSignature(parseSignatureConfig(JSON.stringify(base))).html;
+		assert.match(light, /class="qm-sig-card [^"]*" [^>]*bgcolor="#ffffff" style="[^"]*background-color:#ffffff/);
+		const dark = compileSignature(parseSignatureConfig(JSON.stringify({ ...base, matte: 'dark' }))).html;
+		assert.match(dark, /bgcolor="#1f1f1f"/);
+	});
+
+	test('a near-black accent switches to a light ink on a dark card', () => {
+		assert.equal(inkFor('#1a1a1a', 'dark'), '#f2f2f2');
+		assert.equal(inkFor('#1a1a1a', 'light'), '#1a1a1a');
+		assert.equal(inkFor('#0b6e4f', 'light'), '#0b6e4f');
+		const dark = compileSignature(parseSignatureConfig(JSON.stringify({ ...base, matte: 'dark' }))).html;
+		assert.match(dark, /font-weight:bold;color:#f2f2f2;">Ada</);
+	});
+
+	test('sent mail recolours the card for the other theme when the reader uses it', () => {
+		const { html } = compileSignature(parseSignatureConfig(JSON.stringify(base)));
+		assert.match(html, /@media \(prefers-color-scheme:dark\)\{\.qm-sig-light-1a1a1a\{background-color:#1f1f1f!important\}/);
+		assert.match(html, /\.qm-sig-light-1a1a1a \.qm-sig-ink\{color:#f2f2f2!important\}/);
+		const fromDark = compileSignature(parseSignatureConfig(JSON.stringify({ ...base, matte: 'dark' }))).html;
+		assert.match(fromDark, /prefers-color-scheme:light/);
+	});
+
+	test('both image sets ship; the other theme stays hidden until its style shows it', () => {
+		const config = parseSignatureConfig(
+			JSON.stringify({
+				...base,
+				layout: 'photo',
+				photoId: id(1),
+				animation: 'halo',
+				motion: baked(2),
+				script: { enabled: true, font: 'allura', loop: false },
+				scriptImage: baked(3, 220, 60),
+				opposite: { motion: baked(4), scriptImage: baked(5, 220, 60) }
+			})
+		);
+		const { html } = compileSignature(config, 'https://mail.example');
+		for (const [shown, hidden] of [[2, 4], [3, 5]]) {
+			assert.match(html, new RegExp(`<div class="qm-sig-p"><img src="https://mail.example/s/${id(shown)}"`));
+			assert.match(html, new RegExp(`<div class="qm-sig-o" style="display:none;[^"]*"><img src="https://mail.example/s/${id(hidden)}"`));
+		}
+	});
+
+	test('the preview shows one theme with no switching CSS', () => {
+		const config = parseSignatureConfig(JSON.stringify({ ...base, layout: 'photo', photoId: id(1), animation: 'halo', motion: baked(2), opposite: { motion: baked(4) } }));
+		const dark = compileSignature(config, 'https://mail.example', { theme: 'dark' }).html;
+		assert.doesNotMatch(dark, /<style|qm-sig-o/);
+		assert.match(dark, /bgcolor="#1f1f1f"/);
+		assert.match(dark, new RegExp(`/s/${id(4)}`));
+		assert.doesNotMatch(dark, new RegExp(`/s/${id(2)}`));
+		const light = compileSignature(config, 'https://mail.example', { theme: 'light' }).html;
+		assert.match(light, new RegExp(`/s/${id(2)}`));
+	});
+
+	test('older signatures with no opposite images still render one set', () => {
+		const config = parseSignatureConfig(JSON.stringify({ ...base, layout: 'photo', photoId: id(1), animation: 'halo', motion: baked(2) }));
+		assert.equal(config.opposite.motion, null);
+		const { html } = compileSignature(config, 'https://mail.example');
+		assert.doesNotMatch(html, /class="qm-sig-o"/);
+		assert.match(compileSignature(config, 'https://mail.example', { theme: 'dark' }).html, new RegExp(`/s/${id(2)}`));
+	});
+
+	test('plain sign-offs stay plain text', () => {
+		const { html } = compileSignature(parseSignatureConfig('Best,\nAda'));
+		assert.doesNotMatch(html, /qm-sig-card|<style/);
 	});
 });
