@@ -2,11 +2,11 @@ import { inboundAnalysisMetadata } from './subq';
 import { dispatchAnalysis, type AnalysisEnv } from './mail-analysis-jobs';
 import type { D1Database, R2Bucket } from '@cloudflare/workers-types';
 import type { DeliveryStatus } from '$lib/types';
-import { insertAttachmentBytes } from './attachments';
-import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_EMAIL } from './constants';
+import { findStoredInbound, setIngestState, storeAttachmentsResumable } from './inbound-ingest';
+import { log } from './log';
 import { collectInboundRecipients, parseEmailAddress, senderDisplayName } from './email-address';
 import { recordUnroutedEmail, resolveInboundRoute } from './domains';
-import { emailExistsByProviderId, insertEmail, updateEmailStatusByProviderId } from './mail-store';
+import { insertEmail, updateEmailStatusByProviderId } from './mail-store';
 import { scheduleNewMailNotification, type PushNotificationEnv } from './push-notifications';
 import type { ResendClient } from './resend';
 import { applyCalendarMail } from './calendar-invites';
@@ -81,8 +81,14 @@ async function handleInboundEmail(
 		return { handled: false, note: 'email.received without email_id' };
 	}
 
-	if (await emailExistsByProviderId(env.DB, providerId)) {
+	const existing = await findStoredInbound(env.DB, providerId);
+	if (existing && !existing.ingestState) {
 		return { handled: true, note: `Already stored ${providerId}` };
+	}
+	if (existing) {
+		// A previous attempt stopped part-way: finish its attachments.
+		await finishResendAttachments(env, client, providerId, existing.id);
+		return { handled: true, note: `Resumed ${providerId}` };
 	}
 
 	// Webhooks carry metadata only — the body and attachments come from the API.
@@ -132,9 +138,10 @@ async function handleInboundEmail(
 		analysisMetadata: inboundAnalysisMetadata(received.headers ?? {}, 'resend', { visibleTo: received.to, visibleCc: received.cc })
 	});
 
-	await storeInboundAttachments(env, client, providerId, emailId);
+	await setIngestState(env.DB, emailId, 'storing');
+	await finishResendAttachments(env, client, providerId, emailId);
 	await applyCalendarMail(env, route.userId, emailId);
-	const analysis = dispatchAnalysis(env, route.userId, emailId).catch(() => undefined);
+	const analysis = dispatchAnalysis(env, route.userId, emailId).catch((error) => log.warn('analysis_dispatch_failed', { emailId }, error));
 	if (env.waitUntil) env.waitUntil(analysis); else await analysis;
 	await scheduleNewMailNotification(env, {
 		emailId,
@@ -149,43 +156,33 @@ async function handleInboundEmail(
 	};
 }
 
-async function storeInboundAttachments(
+/**
+ * Listing failures throw, so the webhook answers non-2xx and Resend retries;
+ * the retry resumes here instead of skipping the message as a duplicate.
+ */
+async function finishResendAttachments(
 	env: InboundEnv,
 	client: ResendClient,
 	providerId: string,
 	emailId: string
 ): Promise<void> {
-	let attachments;
-	try {
-		attachments = await client.listReceivedAttachments(providerId);
-	} catch (error) {
-		console.error('Failed to list inbound attachments', providerId, error);
-		return;
-	}
-
-	for (const attachment of attachments.slice(0, MAX_ATTACHMENTS_PER_EMAIL)) {
-		if (!attachment.download_url) continue;
-		if (attachment.size && attachment.size > MAX_ATTACHMENT_BYTES) {
-			console.warn(`Skipping oversized attachment ${attachment.filename} on ${providerId}`);
-			continue;
-		}
-
-		try {
-			const bytes = await client.downloadAttachment(attachment.download_url);
-			if (bytes.byteLength > MAX_ATTACHMENT_BYTES) continue;
-
-			await insertAttachmentBytes(env.DB, env.ATTACHMENTS, emailId, {
+	const attachments = await client.listReceivedAttachments(providerId);
+	const missing = await storeAttachmentsResumable(
+		env,
+		emailId,
+		attachments
+			.filter((attachment) => attachment.download_url)
+			.map((attachment) => ({
 				filename: attachment.filename || 'attachment',
 				type: attachment.content_type || 'application/octet-stream',
 				contentId: attachment.content_id,
 				disposition: attachment.content_disposition,
-				bytes
-			});
-		} catch (error) {
-			// One bad attachment shouldn't cost us the message.
-			console.error('Failed to store inbound attachment', attachment.id, error);
-		}
-	}
+				size: attachment.size,
+				load: () => client.downloadAttachment(attachment.download_url!)
+			})),
+		{ provider: 'resend', providerId }
+	);
+	await setIngestState(env.DB, emailId, missing ? 'attachments_missing' : null);
 }
 
 /** Resend retries on non-2xx, so record ids we've already processed. */

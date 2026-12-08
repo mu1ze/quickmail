@@ -3,11 +3,11 @@ import { inboundAnalysisMetadata } from './subq';
 import { dispatchAnalysis, type AnalysisEnv } from './mail-analysis-jobs';
 import type { R2Bucket } from '@cloudflare/workers-types';
 import PostalMime, { type Address, type Attachment, type Email } from 'postal-mime';
-import { insertAttachmentBytes } from './attachments';
-import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_EMAIL } from './constants';
+import { findStoredInbound, setIngestState, storeAttachmentsResumable } from './inbound-ingest';
+import { log } from './log';
 import { recordUnroutedEmail, resolveInboundRoute } from './domains';
 import { collectInboundRecipients, parseEmailAddress, senderDisplayName, visibleInboundFrom } from './email-address';
-import { emailExistsByProviderId, insertEmail } from './mail-store';
+import { insertEmail } from './mail-store';
 import { scheduleNewMailNotification, type PushNotificationEnv } from './push-notifications';
 import { normalizeMessageId } from './send-mail';
 import { applyCalendarMail } from './calendar-invites';
@@ -37,6 +37,22 @@ export async function handleCloudflareInbound(
 	try { const bytes=await readBoundedBody(message.raw, 15*1024*1024); raw=bytes.buffer as ArrayBuffer; }
 	catch { message.setReject('Message exceeds the 15 MiB limit'); return; }
 	const parsed = await parseInbound(raw, message.headers);
+	try {
+		await storeParsedInbound(message, env, raw, parsed);
+	} catch (error) {
+		// Thrown on purpose: Email Routing then reports a temporary failure and
+		// the sender's server retries, and the retry resumes where this stopped.
+		log.error('inbound_failed', { provider: 'cloudflare', messageId: parsed.messageId ?? null }, error);
+		throw error;
+	}
+}
+
+async function storeParsedInbound(
+	message: CloudflareInboundMessage,
+	env: CloudflareInboundEnv,
+	raw: ArrayBuffer,
+	parsed: Email
+): Promise<void> {
 
 	const envelopeTo = parseEmailAddress(message.to);
 	const recipients = collectInboundRecipients({
@@ -64,7 +80,12 @@ export async function handleCloudflareInbound(
 		raw
 	});
 
-	if (await emailExistsByProviderId(env.DB, providerId)) {
+	const existing = await findStoredInbound(env.DB, providerId);
+	if (existing) {
+		if (existing.ingestState) {
+			await finishAttachments(env, existing.id, parsed.attachments, providerId);
+			if (existing.ingestState === 'storing') await announce(env, existing.userId, existing.id, from, subject, parsed.attachments);
+		}
 		return;
 	}
 
@@ -101,18 +122,38 @@ export async function handleCloudflareInbound(
 		analysisMetadata: inboundAnalysisMetadata(message.headers, 'cloudflare', { envelopeFrom: message.from, visibleTo: mailboxAddresses(parsed.to), visibleCc: mailboxAddresses(parsed.cc), attachments: parsed.attachments.slice(0, 20).map(a => ({ filename: a.filename || 'attachment', type: a.mimeType })) })
 	});
 
-	await storeInboundAttachments(env, emailId, parsed.attachments);
-	if (parsed.attachments.some((file) => /calendar|ics/i.test(file.mimeType ?? '') || /\.ics$/i.test(file.filename ?? ''))) {
-		await applyCalendarMail(env, route.userId, emailId);
+	if (parsed.attachments.length) {
+		await setIngestState(env.DB, emailId, 'storing');
+		await finishAttachments(env, emailId, parsed.attachments, providerId);
 	}
-	const analysis = dispatchAnalysis(env, route.userId, emailId).catch(() => undefined);
-	if (env.waitUntil) env.waitUntil(analysis); else await analysis;
-	await scheduleNewMailNotification(env, {
+	await announce(env, route.userId, emailId, from, subject, parsed.attachments);
+}
+
+/** Stores what's left, then records whether anything is still missing. */
+async function finishAttachments(env: CloudflareInboundEnv, emailId: string, attachments: Attachment[], providerId: string) {
+	const missing = await storeAttachmentsResumable(
+		env,
 		emailId,
-		userId: route.userId,
-		from,
-		subject
-	});
+		attachments.map((attachment) => ({
+			filename: attachment.filename || 'attachment',
+			type: attachment.mimeType || 'application/octet-stream',
+			contentId: attachment.contentId,
+			disposition: attachment.disposition,
+			load: async () => attachmentBytes(attachment.content)
+		})),
+		{ provider: 'cloudflare', providerId }
+	);
+	await setIngestState(env.DB, emailId, missing ? 'attachments_missing' : null);
+}
+
+/** Calendar handling, analysis and the new-mail notification, once per message. */
+async function announce(env: CloudflareInboundEnv, userId: string, emailId: string, from: string, subject: string, attachments: Attachment[]) {
+	if (attachments.some((file) => /calendar|ics/i.test(file.mimeType ?? '') || /\.ics$/i.test(file.filename ?? ''))) {
+		await applyCalendarMail(env, userId, emailId);
+	}
+	const analysis = dispatchAnalysis(env, userId, emailId).catch((error) => log.warn('analysis_dispatch_failed', { emailId }, error));
+	if (env.waitUntil) env.waitUntil(analysis); else await analysis;
+	await scheduleNewMailNotification(env, { emailId, userId, from, subject });
 }
 
 const FALLBACK_TEXT_CHARS = 20_000;
@@ -126,7 +167,7 @@ async function parseInbound(raw: ArrayBuffer, headers: Headers): Promise<Email> 
 	try {
 		return await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer' });
 	} catch (error) {
-		console.error('Inbound MIME could not be parsed; storing a plain-text fallback', error instanceof Error ? error.message : error);
+		log.warn('inbound_parse_fallback', {}, error);
 		const text = new TextDecoder('utf-8', { fatal: false }).decode(raw);
 		const separator = /\r?\n\r?\n/.exec(text);
 		const body = separator ? text.slice(separator.index + separator[0].length) : '';
@@ -136,31 +177,6 @@ async function parseInbound(raw: ArrayBuffer, headers: Headers): Promise<Email> 
 			subject: headers.get('subject') ?? undefined,
 			text: `[This message could not be fully parsed, so its raw content is shown.]\n\n${body.slice(0, FALLBACK_TEXT_CHARS)}`
 		} as unknown as Email;
-	}
-}
-
-async function storeInboundAttachments(
-	env: CloudflareInboundEnv,
-	emailId: string,
-	attachments: Attachment[]
-): Promise<void> {
-	for (const attachment of attachments.slice(0, MAX_ATTACHMENTS_PER_EMAIL)) {
-		const bytes = attachmentBytes(attachment.content);
-		if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_ATTACHMENT_BYTES) {
-			continue;
-		}
-
-		try {
-			await insertAttachmentBytes(env.DB, env.ATTACHMENTS, emailId, {
-				filename: attachment.filename || 'attachment',
-				type: attachment.mimeType || 'application/octet-stream',
-				contentId: attachment.contentId,
-				disposition: attachment.disposition,
-				bytes
-			});
-		} catch (error) {
-			console.error('Failed to store inbound Cloudflare attachment', attachment.filename, error);
-		}
 	}
 }
 

@@ -18,12 +18,15 @@
 		expanded = false,
 		onTrashCode,
 		actionBusy = false,
+		attachmentsMissing = false,
 		onToggle
 	}: {
 		message: ThreadMessage;
 		expanded?: boolean;
 		onTrashCode?: () => void;
 		actionBusy?: boolean;
+		/** Some of this message's attachments couldn't be stored when it arrived. */
+		attachmentsMissing?: boolean;
 		onToggle: () => void;
 	} = $props();
 
@@ -112,6 +115,11 @@
 		</div>
 
 		<AttachmentList emailId={message.id} attachments={message.attachments} compact />
+		{#if attachmentsMissing}
+			<p class="missing-attachments" role="note">
+				<Icon name="attachment-2" size={13} /> An attachment in this message couldn't be saved. Ask the sender to send it again.
+			</p>
+		{/if}
 
 		{#if message.status === 'bounced' || message.status === 'failed'}
 			<p class="failure">
@@ -133,6 +141,7 @@
 </article>
 
 <style>
+	.missing-attachments { display: flex; align-items: center; gap: 0.375rem; margin-top: 0.5rem; font-size: 0.75rem; color: var(--color-warning-text, var(--color-text-secondary)); }
 	.when.message-date { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem 0.5rem; white-space: normal; }
 	.content-mode { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; align-self: flex-start; width: 2rem; height: 2rem; border-radius: 8px; color: var(--color-muted); }
 	.content-mode:hover, .content-mode[aria-pressed='true'] { background: var(--color-well); color: var(--color-text); }

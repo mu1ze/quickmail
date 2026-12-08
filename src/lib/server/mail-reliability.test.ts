@@ -100,3 +100,45 @@ test('inbound mail the MIME parser rejects is stored as a plain-text fallback in
 	assert.match(row.body_text, /could not be fully parsed/);
 	assert.match(row.body_text, /The actual message words\./);
 });
+
+const mimeWithAttachment = [
+	'From: Alex <alex@example.test>', 'To: owner@example.com', 'Subject: Report', 'Message-ID: <report-1@example.test>',
+	'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="b"', '', '--b', 'Content-Type: text/plain', '', 'See attached.',
+	'--b', 'Content-Type: application/pdf; name="report.pdf"', 'Content-Disposition: attachment; filename="report.pdf"',
+	'Content-Transfer-Encoding: base64', '', btoa('%PDF-1.4 fake report'), '--b--', ''
+].join('\r\n');
+const deliver = (attachments: R2Bucket) => handleCloudflareInbound(
+	{ from: 'alex@example.test', to: 'owner@example.com', headers: new Headers({ subject: 'Report' }), raw: new Response(mimeWithAttachment).body!, setReject() { throw new Error('must not reject'); } },
+	{ DB: db, ATTACHMENTS: attachments } as any
+);
+const quietly = async (run: () => Promise<unknown>) => {
+	const [error, warn] = [console.error, console.warn];
+	console.error = console.warn = () => {};
+	try { await run(); } finally { console.error = error; console.warn = warn; }
+};
+
+test('an attachment that cannot be stored is marked, and a redelivery finishes it without duplicates', async () => {
+	await quietly(() => deliver(bucket(true)));
+	const first = sqlite.query<{ id: string; ingest_state: string | null }, []>("SELECT id, ingest_state FROM emails WHERE direction='inbound'").all();
+	assert.equal(first.length, 1);
+	assert.equal(first[0].ingest_state, 'attachments_missing');
+	assert.equal(sqlite.query<{ n: number }, []>("SELECT COUNT(*) n FROM email_attachments").get()!.n, 0);
+
+	await deliver(bucket());
+	const second = sqlite.query<{ ingest_state: string | null }, []>("SELECT ingest_state FROM emails WHERE direction='inbound'").all();
+	assert.equal(second.length, 1, 'redelivery must not create a second message');
+	assert.equal(second[0].ingest_state, null);
+	assert.equal(sqlite.query<{ n: number }, []>("SELECT COUNT(*) n FROM email_attachments").get()!.n, 1);
+
+	await deliver(bucket());
+	assert.equal(sqlite.query<{ n: number }, []>("SELECT COUNT(*) n FROM email_attachments").get()!.n, 1, 'a finished message is left alone');
+});
+
+test('a database failure after the file reached storage removes the orphaned file', async () => {
+	const deleted: string[] = [];
+	const store = { put: async () => {}, delete: async (key: string) => { deleted.push(key); } } as unknown as R2Bucket;
+	const { insertAttachmentBytes } = await import('./attachments');
+	const failingDb = { prepare: () => ({ bind: () => ({ run: async () => { throw new Error('d1 unavailable'); } }) }) } as unknown as D1Database;
+	await assert.rejects(insertAttachmentBytes(failingDb, store, 'email-1', { filename: 'a.txt', type: 'text/plain', bytes: new Uint8Array([1]) }), /d1 unavailable/);
+	assert.equal(deleted.length, 1);
+});
