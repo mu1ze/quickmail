@@ -1,6 +1,7 @@
 import type { MailAddress, OutboundAttachmentInput } from '$lib/types';
 import type { EmailProvider } from './email-provider';
 import { recipientProblem } from '$lib/utils/recipients';
+import { UserInputError } from '$lib/errors';
 
 export type OutboundMailInput = {
 	from: MailAddress;
@@ -88,7 +89,7 @@ export async function sendOutboundEmail(
 ): Promise<OutboundMailResult> {
 	const subjectError = validateSubject(input.subject);
 	if (subjectError) {
-		throw new Error(subjectError);
+		throw new UserInputError(subjectError);
 	}
 
 	const recipientError = recipientProblem({
@@ -96,9 +97,9 @@ export async function sendOutboundEmail(
 		cc: Array.isArray(input.cc) ? input.cc.join(',') : input.cc,
 		bcc: Array.isArray(input.bcc) ? input.bcc.join(',') : input.bcc
 	});
-	if (recipientError) throw new Error(recipientError);
+	if (recipientError) throw new UserInputError(recipientError);
 	const to = parseRecipients(input.to);
-	if (to.length === 0) throw new Error('Add at least one recipient in To.');
+	if (to.length === 0) throw new UserInputError('Add at least one recipient in To.');
 
 	const cc = parseRecipients(input.cc);
 	const bcc = parseRecipients(input.bcc);

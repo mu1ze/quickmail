@@ -16,6 +16,7 @@ import { stripHtml } from './html';
 import { insertEmail } from './mail-store';
 import { initialOutboundStatus, type EmailProvider } from './email-provider';
 import { escapeHtml, parseRecipients, sendOutboundEmail } from './send-mail';
+import { ForbiddenError, UserInputError } from '$lib/errors';
 
 export type ComposeInput = {
 	fromAddressId?: string | null;
@@ -53,12 +54,12 @@ export async function resolveFromAddress(
 		: await getDefaultAddress(db, user.id);
 
 	if (!address) {
-		throw new Error('No sending address configured. Add one in Settings first.');
+		throw new UserInputError('You don\'t have an address to send from yet. Ask your administrator to set one up.');
 	}
 
 	const permission = await getDomainPermissionFlags(db, user, address.domain_id);
 	if (!permission.can_send) {
-		throw new Error(`You cannot send mail from ${address.domain_name}`);
+		throw new ForbiddenError(`You aren't allowed to send mail from ${address.domain_name}. Ask your administrator if you need to.`);
 	}
 
 	return address;
@@ -180,7 +181,7 @@ export async function sendAndStore(
 	const from = input.fromAddress ?? (await resolveFromAddress(env.DB, user, input.fromAddressId));
 	const permission = await getDomainPermissionFlags(env.DB, user, from.domain_id);
 	if (!permission.can_send) {
-		throw new Error(`You cannot send mail from ${from.domain_name}`);
+		throw new ForbiddenError(`You aren't allowed to send mail from ${from.domain_name}. Ask your administrator if you need to.`);
 	}
 
 	const bodyHtml = input.html?.trim() || null;
@@ -188,7 +189,7 @@ export async function sendAndStore(
 
 	// The automatic signature does not count as message content.
 	if (!bodyText && !bodyHtml && !input.attachments?.length) {
-		throw new Error('Message body is required');
+		throw new UserInputError('Write a message or attach a file before sending.');
 	}
 
 	const includeSignature = input.includeSignature ?? !input.replyToEmailId;

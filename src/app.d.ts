@@ -5,6 +5,10 @@ import type { Domain, DomainPermissionFlags, MailAddress, User } from '$lib/type
 
 declare global {
 	namespace App {
+		interface Error {
+			message: string;
+			requestId?: string;
+		}
 		interface Platform {
 			ctx: ExecutionContext;
 			env: {
@@ -55,6 +59,10 @@ declare global {
 			addresses: MailAddress[];
 			/** Active domain filter, or null for the combined inbox. */
 			activeDomainId: string | null;
+			/** Cloudflare's ray id (or a random id locally) for matching logs to a request. */
+			requestId: string;
+			/** Set when an endpoint failed to parse the request body as JSON. */
+			badJsonBody?: boolean;
 		}
 	}
 }

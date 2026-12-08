@@ -133,10 +133,6 @@
 		line-height: 1.4;
 	}
 
-	.auth-copy code {
-		font-size: 0.8em;
-		word-break: break-all;
-	}
 
 	.login-form {
 		display: flex;

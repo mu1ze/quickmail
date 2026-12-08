@@ -1,8 +1,7 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
 import {
-	describeProviderError,
-	getEmailProvider,
-	statusForProviderError
+	describeFailure,
+	getEmailProvider
 } from '$lib/server/context';
 import { deleteDraft, listMailbox } from '$lib/server/mail-store';
 import { sendAndStore } from '$lib/server/outbox';
@@ -82,9 +81,6 @@ export const POST: RequestHandler = async ({ request, locals, platform, url }) =
 
 	const body = (await request.json()) as SendMailBody;
 
-	if (!body.to?.trim() || !body.subject?.trim() || (!body.text?.trim() && !body.html?.trim() && !body.attachments?.length)) {
-		return json({ error: 'To, subject, and message are required' }, { status: 400 });
-	}
 
 	try {
 		const provider = getEmailProvider(platform);
@@ -94,10 +90,10 @@ export const POST: RequestHandler = async ({ request, locals, platform, url }) =
 			locals.user,
 			{
 				fromAddressId: body.fromAddressId,
-				to: body.to,
+				to: body.to ?? '',
 				cc: body.cc,
 				bcc: body.bcc,
-				subject: body.subject,
+				subject: body.subject ?? '',
 				text: body.text,
 				html: body.html,
 				attachments: body.attachments,
@@ -114,6 +110,7 @@ export const POST: RequestHandler = async ({ request, locals, platform, url }) =
 
 		return json({ ok: true, id: emailId, ...(warnings.length ? { warning: warnings.join(' ') } : {}) });
 	} catch (error) {
-		return json({ error: describeProviderError(error) }, { status: statusForProviderError(error) });
+		const failure = describeFailure(error, { action: 'send', userId: locals.user.id, requestId: locals.requestId }, 'Your message could not be sent. Please try again in a moment.');
+		return json({ error: failure.message }, { status: failure.status });
 	}
 };

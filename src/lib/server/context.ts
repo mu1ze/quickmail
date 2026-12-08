@@ -12,6 +12,8 @@ import {
 } from './providers/cloudflare-provider';
 import { createResendProvider, getResendReceivingClient } from './providers/resend-provider';
 import type { ResendClient } from './resend';
+import { UserInputError } from '$lib/errors';
+import { log } from './log';
 
 export { ConfigError } from './errors';
 export { ProviderError } from './email-provider';
@@ -115,15 +117,37 @@ export function providerLoadError(kind: EmailProviderKind, error: unknown): stri
 	}
 }
 
-export function describeProviderError(error: unknown, fallback = 'Failed to send email'): string {
-	if (error instanceof ConfigError || error instanceof ProviderError) return error.message;
-	return error instanceof Error ? error.message : fallback;
-}
+const NOT_SET_UP = "Sending isn't set up on this server yet. Ask your administrator.";
 
-export function statusForProviderError(error: unknown): number {
-	if (error instanceof ConfigError) return 503;
-	if (error instanceof ProviderError) return error.status >= 500 ? 502 : 400;
-	return 400;
+/**
+ * What to tell the person when sending (or saving) fails, and with which
+ * status. Mistakes they can fix keep their message; everything else is logged
+ * in full and shown as a plain sentence, so SQL or provider internals never
+ * reach the screen.
+ */
+export function describeFailure(
+	error: unknown,
+	context: { action: string; userId?: string | null; requestId?: string | null },
+	fallback = 'Something went wrong on our side. Please try again in a moment.'
+): { message: string; status: number } {
+	if (error instanceof UserInputError) return { message: error.message, status: error.status };
+	const fields = { action: context.action, userId: context.userId ?? null, requestId: context.requestId ?? null };
+	if (error instanceof ConfigError) {
+		log.error('config_missing', fields, error);
+		return { message: NOT_SET_UP, status: 503 };
+	}
+	if (error instanceof ProviderError) {
+		log.error('provider_failed', fields, error);
+		if (error.code === 'missing_email_binding') return { message: NOT_SET_UP, status: 503 };
+		if (error.status === 429 || error.code === 'E_RATE_LIMIT_EXCEEDED')
+			return { message: 'The mail service is busy right now. Wait a minute and try again.', status: 503 };
+		if (error.status >= 500)
+			return { message: "The mail service didn't respond. Please try again in a moment.", status: 502 };
+		// 4xx from the provider describes the message itself (bad address, blocked domain).
+		return { message: error.message, status: 400 };
+	}
+	log.error('unexpected_failure', fields, error);
+	return { message: fallback, status: 500 };
 }
 
 function missingEmailBinding(): CloudflareSendEmailBinding {

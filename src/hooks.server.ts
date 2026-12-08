@@ -1,6 +1,7 @@
 import { readBoundedBody } from '$lib/server/request-limits';
 import { reserveRequestQuota } from '$lib/server/request-quota';
-import { redirect, type Handle } from '@sveltejs/kit';
+import { redirect, type Handle, type HandleServerError } from '@sveltejs/kit';
+import { log } from '$lib/server/log';
 import { authorizeApiRequest } from '$lib/server/api-access';
 import { getUserByApiToken, readBearerToken } from '$lib/server/api-tokens';
 import { countUsers, getUserFromSession, readSessionToken } from '$lib/server/auth';
@@ -71,7 +72,65 @@ function secureResponse(response: Response): Response {
 	return response;
 }
 
-export const handle: Handle = async ({ event, resolve }) => {
+/** A request id for every log line: Cloudflare's ray id when deployed. */
+function requestIdFor(request: Request): string {
+	return request.headers.get('cf-ray') ?? crypto.randomUUID().slice(0, 12);
+}
+
+const GENERIC_ERROR = 'Something went wrong on our side. Please try again.';
+
+/**
+ * API errors always leave as `{ error }`. SvelteKit's own errors (`error()`,
+ * crashes) arrive as `{ message }`; a body that isn't JSON becomes a 400.
+ */
+export async function finishApiResponse(event: Parameters<Handle>[0]['event'], response: Response): Promise<Response> {
+	try {
+		response.headers.set('X-Request-Id', event.locals.requestId);
+	} catch {
+		response = new Response(response.body, response);
+		response.headers.set('X-Request-Id', event.locals.requestId);
+	}
+	if (!event.url.pathname.startsWith('/api/') || response.status < 400) return response;
+	if (!response.headers.get('content-type')?.includes('application/json')) return response;
+	let body: Record<string, unknown>;
+	try {
+		body = await response.clone().json();
+	} catch {
+		return response;
+	}
+	if (!body || typeof body !== 'object' || 'error' in body) return response;
+	const badBody = event.locals.badJsonBody === true;
+	const status = badBody ? 400 : response.status;
+	const message = badBody
+		? 'This request needs a valid JSON body.'
+		: typeof body.message === 'string' && response.status < 500 ? body.message : GENERIC_ERROR;
+	const headers = new Headers(response.headers);
+	headers.delete('content-length');
+	return new Response(JSON.stringify({ error: message, requestId: event.locals.requestId }), { status, headers });
+}
+
+export const handleError: HandleServerError = ({ error, event, status, message }) => {
+	if (error instanceof SyntaxError && /JSON/i.test(error.message)) {
+		event.locals.badJsonBody = true;
+		return { message: 'This request needs a valid JSON body.' };
+	}
+	if (status === 404) return { message };
+	log.error('unhandled_error', {
+		requestId: event.locals.requestId,
+		method: event.request.method,
+		path: event.url.pathname,
+		userId: event.locals.user?.id ?? null,
+		status
+	}, error);
+	return { message: GENERIC_ERROR, requestId: event.locals.requestId };
+};
+
+export const handle: Handle = async (input) => {
+	input.event.locals.requestId = requestIdFor(input.event.request);
+	return finishApiResponse(input.event, await handleRequest(input));
+};
+
+const handleRequest: Handle = async ({ event, resolve }) => {
 	const db = event.platform?.env.DB;
 	event.locals.user = null;
 	event.locals.authMethod = null;
