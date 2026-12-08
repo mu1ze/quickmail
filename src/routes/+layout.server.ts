@@ -4,6 +4,8 @@ import type { MailboxCounts } from '$lib/types';
 import { listMailLabels } from '$lib/server/mail-labels';
 import { readVapidConfiguration } from '$lib/server/push-notifications';
 import { browserSessions } from '$lib/server/browser-accounts';
+import { loadUndoSendSeconds } from '$lib/server/mail-preferences';
+import { DEFAULT_UNDO_SEND_SECONDS } from '$lib/undo-send';
 
 const EMPTY_COUNTS: MailboxCounts = {
 	inbox: 0,
@@ -36,6 +38,7 @@ export const load: LayoutServerLoad = async ({ locals, platform, depends, cookie
 		addresses: locals.addresses,
 		activeDomainId: locals.activeDomainId,
 		counts,
+		undoSendSeconds: db && locals.user ? await loadUndoSendSeconds(db, locals.user.id) : DEFAULT_UNDO_SEND_SECONDS,
 		// Lets the inbox offer to turn on notifications without a trip to Settings.
 		pushPublicKey: platform?.env ? (readVapidConfiguration(platform.env)?.publicKey ?? null) : null
 	};

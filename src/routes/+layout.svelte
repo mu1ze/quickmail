@@ -11,7 +11,7 @@
 	import ShortcutSheet from '$lib/components/ShortcutSheet.svelte';
 	import UndoToast from '$lib/components/UndoToast.svelte';
 	import { disablePushForCurrentAccount } from '$lib/push-client';
-	import { bindPendingSendFlush } from '$lib/pending-send';
+	import { bindPendingSendFlush, setUndoSendSeconds } from '$lib/pending-send';
 	import { finishAccountChange, prepareAccountChange, watchAccountSession } from '$lib/account-client';
 	import { requireOk } from '$lib/utils/request';
 	import { untrack } from 'svelte';
@@ -130,6 +130,8 @@
 		if (!showShell) return;
 		return bindPendingSendFlush();
 	});
+
+	$effect(() => setUndoSendSeconds(data.undoSendSeconds));
 
 	// A message set just before a full page load (for example "sent, but not saved to Sent").
 	$effect(() => {

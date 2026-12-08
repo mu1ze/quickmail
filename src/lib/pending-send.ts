@@ -1,6 +1,12 @@
 import { showUndo } from './undo';
+import { DEFAULT_UNDO_SEND_SECONDS, sanitizeUndoSendSeconds } from './undo-send';
 
-const DELAY_MS = 10_000;
+let delayMs = DEFAULT_UNDO_SEND_SECONDS * 1000;
+
+/** Set from the user's Sending settings; 0 sends straight away with no Undo. */
+export function setUndoSendSeconds(seconds: number): void {
+	delayMs = sanitizeUndoSendSeconds(seconds) * 1000;
+}
 
 type QueuedSend = {
 	send: () => Promise<void | string>;
@@ -20,20 +26,26 @@ export function queueMailSend(input: {
 	// A second message must never silently replace a first one still inside its
 	// undo window: send the earlier one now, then queue this one.
 	if (queued) void flushQueuedSend();
+	const ms = delayMs;
 	queued = {
 		send: input.send,
 		onError: input.onError,
 		timer: setTimeout(() => {
 			void flushQueuedSend();
-		}, DELAY_MS)
+		}, ms)
 	};
+	if (ms === 0) {
+		showUndo('Sending…');
+		void flushQueuedSend();
+		return;
+	}
 	showUndo(
 		'Sending…',
 		() => {
 			cancelQueuedSend();
 			input.undo();
 		},
-		DELAY_MS
+		ms
 	);
 }
 

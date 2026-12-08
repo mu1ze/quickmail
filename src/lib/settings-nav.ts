@@ -18,6 +18,7 @@ export function settingsGroups(isAdmin: boolean): SettingsGroup[] {
 			label: 'Mail',
 			links: [
 				{ href: '/settings/addresses', label: 'Addresses & domains', icon: 'at-line' },
+				{ href: '/settings/sending', label: 'Sending', icon: 'send-plane-line' },
 				{ href: '/settings/signatures', label: 'Signatures', icon: 'pencil-line' },
 				{ href: '/settings/automations', label: 'Automations', icon: 'flashlight-line' }
 			]
