@@ -3,17 +3,18 @@
  *
  * Email clients strip CSS animation (Gmail, Outlook) but play GIFs, so every
  * effect is drawn frame by frame on a canvas at 2x and baked into an image.
- * GIF transparency is 1-bit, so frames are painted over a solid "matte" that
- * matches the reader's light or dark email background.
+ * GIF transparency is 1-bit, so frames are painted over a solid "matte": the
+ * colour of the signature card for that theme. Each image is baked for both
+ * themes so the card can follow the reader's light or dark mode.
  */
 import type { Palette } from 'gifenc';
 import { formatLiveTime, formatReturnDate, zoneLabel } from './signature-live';
-import type { SignatureAnimation, SignatureLive, SignatureMatte, SignatureScriptFont } from './signature-template';
+import { SIGNATURE_THEMES, type SignatureAnimation, type SignatureLive, type SignatureMatte, type SignatureScriptFont } from './signature-template';
 
 const SCALE = 2;
 const TRANSPARENT = 255;
 
-export const MATTE_COLORS: Record<SignatureMatte, string> = { light: '#ffffff', dark: '#1f1f1f' };
+export const MATTE_COLORS: Record<SignatureMatte, string> = { light: SIGNATURE_THEMES.light.bg, dark: SIGNATURE_THEMES.dark.bg };
 
 export type Rendered = { blob: Blob; w: number; h: number };
 

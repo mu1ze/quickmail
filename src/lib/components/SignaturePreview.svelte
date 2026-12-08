@@ -6,7 +6,7 @@
 	}: {
 		html: string;
 		empty?: string;
-		/** Show it on a dark email background, matching the chosen matte. */
+		/** Show it on a dark-mode mail app's background. */
 		dark?: boolean;
 	} = $props();
 </script>
@@ -31,7 +31,7 @@
 	}
 
 	.preview.dark {
-		background: #1f1f1f;
+		background: #121212;
 		color: #e8e8e8;
 	}
 
