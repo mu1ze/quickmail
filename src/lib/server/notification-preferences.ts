@@ -1,5 +1,6 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { DEFAULT_NOTIFICATION_PREFS, sanitizeNotificationPrefs, type NotificationPrefs } from '$lib/notification-rules';
+import { isMissingSchemaError } from './errors';
 
 /** Defaults when nothing is saved yet, or before migration 0029 has run. */
 export async function loadNotificationPrefs(db: D1Database, userId: string): Promise<NotificationPrefs> {
@@ -9,8 +10,11 @@ export async function loadNotificationPrefs(db: D1Database, userId: string): Pro
 			.bind(userId)
 			.first<{ prefs_json: string }>();
 		return row ? sanitizeNotificationPrefs(JSON.parse(row.prefs_json)) : { ...DEFAULT_NOTIFICATION_PREFS };
-	} catch {
-		return { ...DEFAULT_NOTIFICATION_PREFS };
+	} catch (error) {
+		// Only a missing migration means "use defaults"; an outage must not
+		// quietly notify people about senders they muted.
+		if (isMissingSchemaError(error) || error instanceof SyntaxError) return { ...DEFAULT_NOTIFICATION_PREFS };
+		throw error;
 	}
 }
 

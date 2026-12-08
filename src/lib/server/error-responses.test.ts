@@ -69,3 +69,13 @@ describe('API error responses', () => {
 		assert.deepEqual(await res.json(), { error: 'Pick one.' });
 	});
 });
+
+describe('fallbacks only cover a missing migration', () => {
+	const failingDb = (message: string) => ({ prepare: () => ({ bind: () => ({ first: async () => { throw new Error(message); } }) }) }) as never;
+
+	test('notification preferences use defaults before migration 0029, but an outage is an error', async () => {
+		const { loadNotificationPrefs } = await import('./notification-preferences');
+		assert.ok(await loadNotificationPrefs(failingDb('D1_ERROR: no such table: notification_preferences'), 'u1'));
+		await assert.rejects(loadNotificationPrefs(failingDb('D1_ERROR: network connection lost'), 'u1'), /network/);
+	});
+});

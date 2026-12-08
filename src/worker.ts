@@ -12,6 +12,7 @@ import { refreshDueSubscriptions } from './lib/server/calendar-ics';
 // Renamed from `_worker.js` by `scripts/wrap-cloudflare-worker.mjs` after `vite build`.
 // @ts-ignore file and its declaration are created at build time
 import sveltekit from '../.svelte-kit/cloudflare/_sveltekit.js';
+import { log } from './lib/server/log';
 
 type SvelteKitWorker = {
 	fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> | Response;
@@ -60,16 +61,16 @@ export default {
 	async scheduled(controller: ScheduledController, env: Env) {
 		if (controller.cron === '* * * * *' || controller.cron === '*/5 * * * *') {
 			try { await trashExpiredVerificationEmails(env.DB); }
-			catch { console.error('verification code cleanup failed'); }
+			catch (error) { log.error('cron_failed', { job: 'verification_cleanup', cron: controller.cron }, error); }
 			await runCalendarJobs(controller.scheduledTime, env);
 			// Analysis reconciliation keeps its existing five-minute cadence.
 			if (controller.cron === '* * * * *' && new Date(controller.scheduledTime).getUTCMinutes() % 5 !== 0) return;
 		}
 		try { await reconcileAnalysisJobs(env); }
-		catch { console.error('mail analysis reconciliation failed'); }
+		catch (error) { log.error('cron_failed', { job: 'analysis_reconcile', cron: controller.cron }, error); }
 		if (!['0 8 * * SUN', '0 8 * * 1'].includes(controller.cron)) return;
-		const result = await runWeeklyMailAutomations(env);
-		console.log('mail automations', result);
+		try { log.info('cron_done', { job: 'weekly_automations', result: await runWeeklyMailAutomations(env) }); }
+		catch (error) { log.error('cron_failed', { job: 'weekly_automations', cron: controller.cron }, error); }
 	}
 };
 
@@ -77,13 +78,13 @@ export default {
 async function runCalendarJobs(scheduledTime: number, env: Env): Promise<void> {
 	const minute = new Date(scheduledTime).getUTCMinutes();
 	try { await runCalendarReminders(env, scheduledTime); }
-	catch (error) { console.error('calendar reminders failed', error instanceof Error ? error.message : error); }
+	catch (error) { log.error('cron_failed', { job: 'calendar_reminders' }, error); }
 	if (minute % 15 === 0) {
 		try { await runDailyAgenda(env.DB, scheduledTime); }
-		catch (error) { console.error('daily agenda failed', error instanceof Error ? error.message : error); }
+		catch (error) { log.error('cron_failed', { job: 'daily_agenda' }, error); }
 	}
 	if (minute % 10 === 3) {
 		try { await refreshDueSubscriptions(env.DB); }
-		catch (error) { console.error('calendar subscriptions failed', error instanceof Error ? error.message : error); }
+		catch (error) { log.error('cron_failed', { job: 'calendar_subscriptions' }, error); }
 	}
 }

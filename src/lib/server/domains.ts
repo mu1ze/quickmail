@@ -3,6 +3,8 @@ import type { Domain, MailAddress } from '$lib/types';
 import { parseMailboxSignature } from '$lib/email-signature';
 import type { EmailProvider, ProviderDomain } from './email-provider';
 import { userMayReceiveOnDomain } from './domain-permissions';
+import { log } from './log';
+import { ProviderError } from './email-provider';
 
 type DomainRow = {
 	id: string;
@@ -142,8 +144,14 @@ export async function syncDomains(db: D1Database, provider: EmailProvider): Prom
 	for (const domain of connected) {
 		try {
 			await upsertDomain(db, await provider.getDomain(domain.id));
-		} catch {
-			// Gone from the provider — mark it so the UI can explain why sending fails.
+		} catch (error) {
+			// Only a definite "not found" turns sending off. A rate limit or an
+			// outage at the provider leaves the domain as it was.
+			if (!(error instanceof ProviderError && error.status === 404)) {
+				log.warn('domain_sync_failed', { domainId: domain.id }, error);
+				continue;
+			}
+			log.warn('domain_missing_at_provider', { domainId: domain.id });
 			await db
 				.prepare(
 					`UPDATE domains SET status = 'missing', sending_enabled = 0, receiving_enabled = 0,

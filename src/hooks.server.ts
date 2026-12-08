@@ -280,7 +280,7 @@ const handleRequest: Handle = async ({ event, resolve }) => {
 		db &&
 		event.locals.user &&
 		(!pathname.startsWith('/api/') ||
-			/^\/api\/(mail|drafts|addresses|domains)(?:\/|$)/.test(pathname))
+			/^\/api\/(mail|drafts|addresses|domains|contacts)(?:\/|$)/.test(pathname))
 	) {
 		const [allDomains, addresses, permissionRows] = await Promise.all([
 			listDomains(db),
@@ -332,7 +332,8 @@ const handleRequest: Handle = async ({ event, resolve }) => {
 		return secureResponse(await resolve(event));
 	}
 
-	const needsSetup = db ? (await countUsers(db)) === 0 : false;
+	// A signed-in user proves setup happened; skip the count on every page.
+	const needsSetup = db && !event.locals.user ? (await countUsers(db)) === 0 : false;
 
 	if (needsSetup && pathname !== '/setup' && pathname !== '/install.sh') {
 		throw redirect(303, '/setup');

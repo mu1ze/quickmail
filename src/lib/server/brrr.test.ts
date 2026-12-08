@@ -124,6 +124,8 @@ function createMemoryBrrrDb(row: StoredBrrrRow | null) {
 				return statement;
 			},
 			async first() {
+				// No saved notification preferences: the defaults apply.
+				if (sql.includes('FROM notification_preferences')) return null;
 				if (!sql.includes('FROM brrr_destinations')) {
 					throw new Error(`Unexpected SQL: ${sql}`);
 				}

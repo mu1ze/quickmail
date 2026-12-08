@@ -1,5 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { DEFAULT_UNDO_SEND_SECONDS, isUndoSendChoice, sanitizeUndoSendSeconds } from '$lib/undo-send';
+import { isMissingSchemaError } from './errors';
+import { log } from './log';
 
 /** The default when nothing is saved yet, or before migration 0035 has run. */
 export async function loadUndoSendSeconds(db: D1Database, userId: string): Promise<number> {
@@ -9,7 +11,10 @@ export async function loadUndoSendSeconds(db: D1Database, userId: string): Promi
 			.bind(userId)
 			.first<{ undo_send_seconds: number }>();
 		return row ? sanitizeUndoSendSeconds(row.undo_send_seconds) : DEFAULT_UNDO_SEND_SECONDS;
-	} catch {
+	} catch (error) {
+		if (isMissingSchemaError(error)) return DEFAULT_UNDO_SEND_SECONDS;
+		// The undo time is a convenience: log the outage but don't block the page.
+		log.error('undo_send_setting_unavailable', { userId }, error);
 		return DEFAULT_UNDO_SEND_SECONDS;
 	}
 }

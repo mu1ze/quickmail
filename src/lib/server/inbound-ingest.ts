@@ -2,13 +2,12 @@ import type { D1Database, R2Bucket } from '@cloudflare/workers-types';
 import { insertAttachmentBytes } from './attachments';
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_EMAIL } from './constants';
 import { log } from './log';
+import { isMissingSchemaError } from './errors';
 
 export type IngestState = 'storing' | 'attachments_missing' | null;
 
 /** Code here must keep receiving mail even before migration 0036 is applied. */
-function missingSchema(error: unknown): boolean {
-	return error instanceof Error && /no such (column|table)/i.test(error.message);
-}
+const missingSchema = isMissingSchemaError;
 
 /** An inbound message already stored under this provider id, and whether it finished. */
 export async function findStoredInbound(
