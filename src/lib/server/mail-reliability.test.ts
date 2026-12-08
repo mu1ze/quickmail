@@ -142,3 +142,15 @@ test('a database failure after the file reached storage removes the orphaned fil
 	await assert.rejects(insertAttachmentBytes(failingDb, store, 'email-1', { filename: 'a.txt', type: 'text/plain', bytes: new Uint8Array([1]) }), /d1 unavailable/);
 	assert.equal(deleted.length, 1);
 });
+
+test('a retried send with the same id returns the first result instead of sending twice', async () => {
+	const { claimSend, completeSend, releaseSend } = await import('./send-idempotency');
+	assert.deepEqual(await claimSend(db, 'owner', 'send-abc-123'), { kind: 'new' });
+	assert.deepEqual(await claimSend(db, 'owner', 'send-abc-123'), { kind: 'in_progress' });
+	await completeSend(db, 'owner', 'send-abc-123', 'email-9');
+	assert.deepEqual(await claimSend(db, 'owner', 'send-abc-123'), { kind: 'done', emailId: 'email-9' });
+	assert.deepEqual(await claimSend(db, 'owner', 'send-def-456'), { kind: 'new' });
+	await releaseSend(db, 'owner', 'send-def-456');
+	assert.deepEqual(await claimSend(db, 'owner', 'send-def-456'), { kind: 'new' }, 'a failed send can be tried again');
+	assert.deepEqual(await claimSend(db, 'owner', undefined), { kind: 'untracked' });
+});

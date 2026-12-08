@@ -18,6 +18,8 @@ import { resolvePublicOrigin } from '$lib/server/public-origin';
 import { buildReferences, displaySubject } from '$lib/server/threads';
 import type { OutboundAttachmentInput } from '$lib/types';
 import { UserInputError } from '$lib/errors';
+import { claimSend, completeSend, releaseSend } from '$lib/server/send-idempotency';
+import { log } from '$lib/server/log';
 
 type ReplyBody = {
 	fromAddressId?: string;
@@ -30,6 +32,7 @@ type ReplyBody = {
 	includeSignature?: boolean;
 	signatureId?: string | null;
 	draftId?: string;
+	sendId?: string;
 };
 
 export const GET: RequestHandler = async ({ params, locals, platform, url }) => {
@@ -186,6 +189,11 @@ export const POST: RequestHandler = async ({ params, request, locals, platform, 
 		? undefined
 		: await resolveReplyFromAddress(db, locals.user, original);
 
+	const claim = await claimSend(db, locals.user.id, body.sendId);
+	if (claim.kind === 'done') return json({ ok: true, id: claim.emailId === 'sent' ? null : claim.emailId, duplicate: true });
+	if (claim.kind === 'in_progress') return json({ error: 'This message is already being sent.' }, { status: 409 });
+	const tracked = claim.kind === 'new' ? body.sendId! : null;
+
 	try {
 		const provider = getEmailProvider(platform);
 		const { emailId, warnings } = await sendAndStore(
@@ -216,15 +224,17 @@ export const POST: RequestHandler = async ({ params, request, locals, platform, 
 		// The reply is delivered: failing to tidy its draft must not read as a failed send.
 		if (body.draftId) {
 			try { await deleteDraft(db, locals.user.id, body.draftId, bucket); }
-			catch (cleanupError) { console.error('Sent reply but could not delete its draft', body.draftId, cleanupError); }
+			catch (cleanupError) { log.warn('draft_cleanup_failed', { draftId: body.draftId }, cleanupError); }
 		}
 
+		if (tracked) await completeSend(db, locals.user.id, tracked, emailId);
 		return json({
 			ok: true,
 			id: emailId,
 			...(warnings.length ? { warning: warnings.join(' ') } : {})
 		});
 	} catch (error) {
+		if (tracked) await releaseSend(db, locals.user.id, tracked);
 		const failure = describeFailure(error, { action: 'reply', userId: locals.user.id, requestId: locals.requestId }, 'Your reply could not be sent. Please try again in a moment.');
 		return json({ error: failure.message }, { status: failure.status });
 	}
