@@ -12,7 +12,7 @@ export const POST: RequestHandler = async ({ request, cookies, platform, getClie
 		return json(
 			{
 				error:
-					'Password recovery is not enabled. Run `bunx wrangler secret put PASSWORD_RESET_KEY`, then try again. No database migration is required.'
+					"Password reset isn't turned on for this server. Ask your administrator to reset your password."
 			},
 			{ status: 403 }
 		);

@@ -139,7 +139,7 @@
 			parts.push('All mail');
 		}
 		if (view === 'inbox' && counts.drafts > 0) {
-			parts.push(`${counts.drafts} Unsent Message${counts.drafts === 1 ? '' : 's'}`);
+			parts.push(`${counts.drafts} draft${counts.drafts === 1 ? '' : 's'}`);
 		} else if (mailbox.total > 0) {
 			parts.push(`${mailbox.total} message${mailbox.total === 1 ? '' : 's'}`);
 		}
@@ -309,11 +309,11 @@
 					revert('restore', target)
 				);
 			} else if (action === 'archive') {
-				showUndo(target.length === 1 ? 'Conversation archived' : `${target.length} conversations archived`, unarchived.length ? () => revert('unarchive', unarchived) : undefined);
+				showUndo(target.length === 1 ? 'Archived. You can find it in All mail.' : `${target.length} conversations archived. You can find them in All mail.`, unarchived.length ? () => revert('unarchive', unarchived) : undefined);
 			} else if (action === 'spam') {
 				showUndo('Moved to spam', () => revert('not-spam', target));
 			} else if (action === 'snooze') {
-				showUndo('Snoozed until later', () => revert('unsnooze', target));
+				showUndo(typeof extra.until === 'string' ? `Snoozed until ${formatSnoozeUntil(extra.until)}` : 'Snoozed', () => revert('unsnooze', target));
 			}
 			// Counts and pagination reconcile in the background; the list already shows the result.
 			void invalidateAll();
@@ -404,7 +404,9 @@
 		if (key === '#') {
 			event.preventDefault();
 			const ids = focusedIds();
-			if (view === 'trash') actionError = 'Use Delete permanently in the actions menu to delete a conversation.';
+			if (view === 'trash') {
+				if (ids.length && confirm(ids.length === 1 ? 'Delete this conversation forever? This can\'t be undone.' : `Delete ${ids.length} conversations forever? This can't be undone.`)) void run('delete', ids);
+			}
 			else void run('trash', ids);
 			return;
 		}

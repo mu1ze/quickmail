@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import HubShell from '$lib/components/hub/HubShell.svelte';
 	import GroupedPanel from '$lib/components/hub/GroupedPanel.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -48,7 +49,7 @@
 			localPart = '';
 			displayName = '';
 		} catch {
-			error = 'Network error';
+			error = NETWORK_ERROR;
 		} finally {
 			busy = false;
 		}
@@ -73,7 +74,7 @@
 			}
 			edited = body.addresses;
 		} catch {
-			error = 'Network error';
+			error = NETWORK_ERROR;
 		} finally {
 			savingId = '';
 		}

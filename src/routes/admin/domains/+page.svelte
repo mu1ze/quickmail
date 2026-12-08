@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import HubShell from '$lib/components/hub/HubShell.svelte';
 	import GroupedPanel from '$lib/components/hub/GroupedPanel.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -46,7 +47,7 @@
 		try {
 			await postDomain(domainId);
 		} catch {
-			domainError = 'Network error';
+			domainError = NETWORK_ERROR;
 		} finally {
 			connecting = null;
 		}
@@ -63,7 +64,7 @@
 		try {
 			await postDomain(cleanNewDomain);
 		} catch {
-			domainError = 'Network error';
+			domainError = NETWORK_ERROR;
 		} finally {
 			adding = false;
 		}

@@ -18,6 +18,7 @@
 	import { guardAccountChange } from '$lib/account-client';
 	import { isMod, isTypingTarget } from '$lib/shortcuts';
 	import { showUndo } from '$lib/undo';
+	import { formatSnoozeUntil } from '$lib/snooze';
 	import { compileSignature, parseSignatureConfig, resolveSignatureBody } from '$lib/email-signature';
 	import { htmlToPlainText, isHtmlEmpty } from '$lib/utils/html';
 	import { buildReplyRecipients, recipientProblem, type ReplyRecipientMode } from '$lib/utils/recipients';
@@ -278,7 +279,7 @@
 			const id = latest?.id; if (!id) return;
 			const wasArchived = data.archived;
 			await patch(id, { isArchived: true });
-			showUndo('Conversation archived', async () => { await patch(id, { isArchived: wasArchived }); await invalidateAll(); });
+			showUndo('Archived. You can find it in All mail.', async () => { await patch(id, { isArchived: wasArchived }); await invalidateAll(); });
 			await goto(backHref);
 		});
 	}
@@ -313,7 +314,7 @@
 			const id = latest?.id; if (!id) return;
 			snoozeOpen = false;
 			await patch(id, { snoozedUntil: until });
-			showUndo('Snoozed until later', async () => { await patch(id, { snoozedUntil: null }); await invalidateAll(); });
+			showUndo(`Snoozed until ${formatSnoozeUntil(until)}`, async () => { await patch(id, { snoozedUntil: null }); await invalidateAll(); });
 			await goto('/inbox');
 		});
 	}

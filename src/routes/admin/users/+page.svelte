@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import HubShell from '$lib/components/hub/HubShell.svelte';
 	import GroupedPanel from '$lib/components/hub/GroupedPanel.svelte';
 	import AddressField from '$lib/components/AddressField.svelte';
@@ -57,7 +58,7 @@
 			}
 			window.location.reload();
 		} catch {
-			userError = 'Network error';
+			userError = NETWORK_ERROR;
 		} finally {
 			creatingUser = false;
 		}
@@ -99,7 +100,7 @@
 				};
 			}
 		} catch {
-			permError = 'Network error';
+			permError = NETWORK_ERROR;
 		} finally {
 			permBusy = '';
 		}

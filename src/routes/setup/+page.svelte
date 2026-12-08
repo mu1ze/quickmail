@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { NETWORK_ERROR } from '$lib/utils/request';
 	import Icon from '$lib/components/Icon.svelte';
 	import WizardShell from '$lib/components/WizardShell.svelte';
 	import DomainPicker from '$lib/components/DomainPicker.svelte';
@@ -88,7 +89,7 @@
 			// The endpoint signs us in, so go straight to the inbox.
 			window.location.href = body.signedIn ? '/inbox' : '/login';
 		} catch {
-			error = 'Network error';
+			error = NETWORK_ERROR;
 		} finally {
 			submitting = false;
 		}

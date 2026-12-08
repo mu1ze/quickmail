@@ -60,7 +60,7 @@ export const SHORTCUTS: Shortcut[] = [
 	{ keys: 'g s', action: 'Go to starred', group: 'Jump' },
 	{ keys: 'g d', action: 'Go to drafts', group: 'Jump' },
 	{ keys: 'g t', action: 'Go to sent', group: 'Jump' },
-	{ keys: 'g b', action: 'Go to later', group: 'Jump' },
+	{ keys: 'g b', action: 'Go to Snoozed', group: 'Jump' },
 	{ keys: 'g a', action: 'Go to all mail', group: 'Jump' },
 	{ keys: 'g e', action: 'Go to trash', group: 'Jump' },
 	{ keys: '?', action: 'This list', group: 'Jump' }
