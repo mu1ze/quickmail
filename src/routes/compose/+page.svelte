@@ -128,7 +128,7 @@
 				body: JSON.stringify({
 					...payload,
 					attachments: lastSaved?.attachments === payload.attachments ? undefined : payload.attachments,
-					id: draftId,
+					id: draftId ?? undefined,
 					text: isHtmlEmpty(payload.html) ? '' : htmlToPlainText(payload.html)
 				})
 			});

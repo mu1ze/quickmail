@@ -188,8 +188,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 							'id',
 							'draftId'
 						]) {
-							if (data[key] !== undefined && typeof data[key] !== 'string')
-								return jsonError('Invalid message field', 400);
+							if (data[key] != null && typeof data[key] !== 'string')
+								return jsonError(`Invalid message field: ${key} must be text`, 400);
 							if (typeof data[key] === 'string' && data[key].length > 256000)
 								return jsonError('Message field too large', 413);
 						}

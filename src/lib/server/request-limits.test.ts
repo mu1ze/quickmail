@@ -36,3 +36,15 @@ test('request hook preserves a bounded same-origin JSON body and rejects wrong c
   assert.equal(result.status,type==='application/json'?200:415);assert.equal(resolved,type==='application/json');
  }
 });
+
+test('draft save accepts a null id for a new draft and names the bad field otherwise',async()=>{
+ const {handle}=await import('../../hooks.server');
+ const send=async(body:unknown)=>{
+  const request=new Request('https://mail.test/api/drafts',{method:'POST',headers:{Origin:'https://mail.test','Content-Type':'application/json'},body:JSON.stringify(body)});
+  return handle({event:{request,url:new URL(request.url),cookies:{get:()=>undefined},locals:{}} as any,resolve:async()=>new Response('ok')});
+ };
+ assert.equal((await send({id:null,to:'a@b.test',subject:'',html:'<p>This is a Test</p>',text:'This is a Test'})).status,401); // passes body validation; only auth rejects it
+ const bad=await send({to:5});
+ assert.equal(bad.status,400);
+ assert.match((await bad.json()).error,/to must be text/);
+});
