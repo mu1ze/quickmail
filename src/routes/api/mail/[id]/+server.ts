@@ -42,15 +42,18 @@ export const GET: RequestHandler = async ({ params, locals, platform, url }) => 
 		return json({ error: 'Not found' }, { status: 404 });
 	}
 
-	await markThreadRead(db, locals.user.id, email);
 	const paged = url.searchParams.has('before');
+	// Reading through an API key (mail:read) must not change read state, and
+	// loading older pages isn't opening the conversation.
+	if (locals.authMethod === 'session' && !paged) await markThreadRead(db, locals.user.id, email);
+	// Same page size as the reader: 20 messages, plus one to know if more exist.
 	const loaded = await listThreadMessages(
 		db,
 		locals.user.id,
 		email,
-		paged ? { limit: 21, before: url.searchParams.get('before')! } : undefined
+		paged ? { limit: 21, before: url.searchParams.get('before')! } : { limit: 21 }
 	);
-	const hasOlder = paged && loaded.length > 20;
+	const hasOlder = loaded.length > 20;
 	const messages = hasOlder ? loaded.slice(1) : loaded;
 
 	return json({
