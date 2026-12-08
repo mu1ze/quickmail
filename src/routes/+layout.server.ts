@@ -22,23 +22,27 @@ export const load: LayoutServerLoad = async ({ locals, platform, depends, cookie
 	// Refreshed on its own when a page changes read state outside a load.
 	depends('app:mailbox-counts');
 
-	// The sidebar shows these on every page, so they load with the shell.
-	const counts =
-		db && locals.user
-			? await getMailboxCounts(db, locals.user.id, locals.activeDomainId)
-			: EMPTY_COUNTS;
+	// The sidebar shows these on every page, so they load with the shell —
+	// in parallel, since each is its own database round trip.
+	const signedIn = Boolean(db && locals.user);
+	const [counts, accounts, labels, undoSendSeconds] = await Promise.all([
+		signedIn ? getMailboxCounts(db!, locals.user!.id, locals.activeDomainId) : EMPTY_COUNTS,
+		db && locals.authMethod !== 'api_token'
+			? browserSessions(db, cookies).then((sessions) => sessions.map(({ user }) => ({ id: user.id, name: user.name, email: user.email })))
+			: [],
+		signedIn ? listMailLabels(db!, locals.user!.id) : [],
+		signedIn ? loadUndoSendSeconds(db!, locals.user!.id) : DEFAULT_UNDO_SEND_SECONDS
+	]);
 
 	return {
-		accounts: db && locals.authMethod !== 'api_token'
-			? (await browserSessions(db, cookies)).map(({ user }) => ({ id: user.id, name: user.name, email: user.email }))
-			: [],
-		labels: db && locals.user ? await listMailLabels(db, locals.user.id) : [],
+		accounts,
+		labels,
 		user: locals.user,
 		domains: locals.domains,
 		addresses: locals.addresses,
 		activeDomainId: locals.activeDomainId,
 		counts,
-		undoSendSeconds: db && locals.user ? await loadUndoSendSeconds(db, locals.user.id) : DEFAULT_UNDO_SEND_SECONDS,
+		undoSendSeconds,
 		// Lets the inbox offer to turn on notifications without a trip to Settings.
 		pushPublicKey: platform?.env ? (readVapidConfiguration(platform.env)?.publicKey ?? null) : null
 	};

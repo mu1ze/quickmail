@@ -2,6 +2,7 @@ import type { D1Database, MessageBatch, Queue } from '@cloudflare/workers-types'
 import { ANALYSIS_VERSION, SUBQ_MODEL, analysisSignals } from '$lib/mail-analysis';
 import { continueBackfill } from './mail-analysis-store';
 import { buildAnalysisState, requestSubq, SubqError, type AnalysisMetadata } from './subq';
+import { log } from './log';
 
 export type AnalysisQueueMessage = { emailId: string; userId: string; version: string };
 export type AnalysisEnv = {
@@ -102,6 +103,7 @@ export async function processAnalysisJob(env: AnalysisEnv, message: AnalysisQueu
 		]);
 	} catch (error) {
 		const failure = error instanceof SubqError ? error : new SubqError('analysis_storage_error', true);
+		log.warn('analysis_job_failed', { emailId: message.emailId, code: failure.code, retryable: failure.retryable }, error);
 		const job = await db.prepare('SELECT attempts FROM email_analysis_jobs WHERE email_id=? AND user_id=? AND version=? AND lease_token=?').bind(message.emailId,message.userId,ANALYSIS_VERSION,token).first<{ attempts: number }>();
 		if (!job) return;
 		const delay = Math.max(failure.retryAfterSeconds, Math.min(3600, 30 * 2 ** job.attempts)) + Math.floor(Math.random()*10);

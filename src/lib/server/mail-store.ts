@@ -1283,32 +1283,31 @@ export async function listRecentContacts(
 	query: string,
 	exclude: Set<string>
 ): Promise<RecentContact[]> {
-	const { results: inbound } = await db
-		.prepare(
-			`SELECT from_addr AS address, created_at AS last_at
-			 FROM emails
-			 WHERE user_id = ? AND direction = 'inbound' AND deleted_at IS NULL
-			 ORDER BY datetime(created_at) DESC
-			 LIMIT 80`
-		)
-		.bind(userId)
-		.all<{ address: string; last_at: string }>();
-
-	const { results: outbound } = await db
-		.prepare(
-			`SELECT to_addr AS address, created_at AS last_at
-			 FROM emails
-			 WHERE user_id = ? AND direction = 'outbound' AND deleted_at IS NULL
-			   AND (status IS NULL OR status <> 'draft')
-			 ORDER BY datetime(created_at) DESC
-			 LIMIT 80`
-		)
-		.bind(userId)
-		.all<{ address: string; last_at: string }>();
-
 	const needle = query.trim().toLowerCase();
-	const best = new Map<string, RecentContact>();
+	// Filter in SQL so anyone you've ever written to (not just recent mail)
+	// can match, and order by the bare column so the (user_id, created_at)
+	// index serves it instead of a full sort.
+	const like = `%${needle.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+	const filter = needle ? " AND LOWER(addr) LIKE ? ESCAPE '\\'" : '';
+	const run = (sql: string) =>
+		db.prepare(sql).bind(...(needle ? [userId, like] : [userId])).all<{ address: string; last_at: string }>();
+	const [{ results: inbound }, { results: outbound }] = await Promise.all([
+		run(
+			`SELECT addr AS address, created_at AS last_at FROM (
+				SELECT from_addr AS addr, created_at FROM emails
+				WHERE user_id = ? AND direction = 'inbound' AND deleted_at IS NULL
+			) WHERE 1=1${filter} ORDER BY created_at DESC LIMIT 120`
+		),
+		run(
+			`SELECT addr AS address, created_at AS last_at FROM (
+				SELECT to_addr || ',' || COALESCE(cc_addr, '') AS addr, created_at FROM emails
+				WHERE user_id = ? AND direction = 'outbound' AND deleted_at IS NULL
+				  AND (status IS NULL OR status <> 'draft')
+			) WHERE 1=1${filter} ORDER BY created_at DESC LIMIT 120`
+		)
+	]);
 
+	const best = new Map<string, RecentContact>();
 	for (const row of [...inbound, ...outbound]) {
 		for (const part of row.address.split(/[,;]+/)) {
 			const address = part.trim().toLowerCase();
