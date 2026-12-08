@@ -29,9 +29,10 @@ export function settingsGroups(isAdmin: boolean): SettingsGroup[] {
 			links: [{ href: '/settings/calendar', label: 'Calendar', icon: 'calendar-line' }]
 		},
 		{
-			id: 'developer',
-			label: 'Developer',
-			links: [{ href: '/settings/api-keys', label: 'API keys', icon: 'key-2-line' }]
+			// Kept last and labelled plainly: most people never need these.
+			id: 'advanced',
+			label: 'Advanced',
+			links: [{ href: '/settings/api-keys', label: 'API keys (for developers)', icon: 'key-2-line' }]
 		}
 	];
 	if (isAdmin) {

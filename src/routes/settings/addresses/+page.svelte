@@ -3,7 +3,6 @@
 	import GroupedPanel from '$lib/components/hub/GroupedPanel.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import AddressField from '$lib/components/AddressField.svelte';
-	import SignatureEditor from '$lib/components/SignatureEditor.svelte';
 	import type { MailAddress, Domain } from '$lib/types';
 	import type { LayoutData } from '../$types';
 
@@ -11,16 +10,6 @@
 
 	let edited = $state<MailAddress[] | null>(null);
 	const addresses = $derived<MailAddress[]>(edited ?? data.addresses);
-	let customizing = $state<Record<string, boolean>>({});
-	let mailboxDrafts = $state<Record<string, string>>({});
-
-	$effect(() => {
-		for (const address of addresses) {
-			if ((customizing[address.id] || address.signature) && !(address.id in mailboxDrafts)) {
-				mailboxDrafts[address.id] = address.signature ?? '';
-			}
-		}
-	});
 
 	let localPart = $state('');
 	let displayName = $state('');
@@ -100,57 +89,6 @@
 		if (res.ok) edited = body.addresses;
 	}
 
-	async function saveMailboxSignature(id: string, value: string) {
-		const current = addresses.find((address) => address.id === id);
-		if (!current || (current.signature ?? '') === value.trim()) return;
-
-		savingId = id;
-		error = '';
-		try {
-			const res = await fetch(`/api/addresses/${id}`, {
-				method: 'PATCH',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ signature: value })
-			});
-			const body = await res.json();
-			if (!res.ok) {
-				error = body.error ?? 'Could not save that signature';
-				return;
-			}
-			edited = body.addresses;
-		} catch {
-			error = 'Network error';
-		} finally {
-			savingId = '';
-		}
-	}
-
-	async function saveMailboxSignatureId(id: string, signatureId: string) {
-		const current = addresses.find((address) => address.id === id);
-		if (!current || (current.signature_id ?? '') === signatureId) return;
-
-		savingId = id;
-		error = '';
-		try {
-			const res = await fetch(`/api/addresses/${id}`, {
-				method: 'PATCH',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ signatureId: signatureId || null })
-			});
-			const body = await res.json();
-			if (!res.ok) {
-				error = body.error ?? 'Could not save that signature';
-				return;
-			}
-			edited = body.addresses;
-			customizing = { ...customizing, [id]: false };
-		} catch {
-			error = 'Network error';
-		} finally {
-			savingId = '';
-		}
-	}
-
 	async function remove(id: string) {
 		const res = await fetch(`/api/addresses/${id}`, { method: 'DELETE' });
 		const body = await res.json();
@@ -173,7 +111,7 @@
 >
 	<GroupedPanel
 		title="Your addresses"
-		hint="Pin a saved signature to an address, or leave it on the account default."
+		hint="Choose which signature each address uses in Signatures."
 	>
 		<ul class="address-list">
 			{#each addresses as address (address.id)}
@@ -211,30 +149,10 @@
 							</button>
 						{/if}
 					</div>
-					{#if address.signature && !address.signature_id}
-						<SignatureEditor
-							bind:value={mailboxDrafts[address.id]}
-							compact
-							disabled={savingId === address.id}
-							placeholderName={address.label || data.userName}
-							onsave={(next) => saveMailboxSignature(address.id, next)}
-						/>
-					{:else}
-						<label class="mailbox-pick">
-							<span>Signature</span>
-							<select
-								class="text-input"
-								value={address.signature_id ?? ''}
-								disabled={savingId === address.id || data.signatures.length === 0}
-								onchange={(event) => saveMailboxSignatureId(address.id, event.currentTarget.value)}
-							>
-								<option value="">Account default</option>
-								{#each data.signatures as signature (signature.id)}
-									<option value={signature.id}>{signature.name}</option>
-								{/each}
-							</select>
-						</label>
-					{/if}
+					<p class="mailbox-pick">
+						<span>Signature: {address.signature_id ? (data.signatures.find((signature) => signature.id === address.signature_id)?.name ?? 'Saved signature') : address.signature ? 'Custom for this address' : 'Account default'}</span>
+						<a href="/settings/signatures#per-address">Change</a>
+					</p>
 				</li>
 			{/each}
 		</ul>
@@ -428,12 +346,15 @@
 
 	.mailbox-pick {
 		display: flex;
-		flex-direction: column;
-		gap: 0.3rem;
+		align-items: center;
+		gap: 0.5rem;
 		margin-top: 0.5rem;
 		font-size: 0.75rem;
 		color: var(--color-muted);
 	}
+
+	.mailbox-pick a { color: var(--color-accent-text); font-weight: 500; }
+	.mailbox-pick a:hover { text-decoration: underline; }
 
 	.badge {
 		padding: 0.125rem 0.5rem;
@@ -465,19 +386,6 @@
 		box-shadow: inset 0 0 0 1px var(--color-focus-line), 0 0 0 3px var(--color-focus-halo);
 	}
 
-	.text-input {
-		width: 100%;
-		padding: 0.625rem 0.875rem;
-		border-radius: 0.625rem;
-		font-size: 0.9375rem;
-		background: var(--color-well);
-		box-shadow: inset 0 0 0 1px var(--color-line);
-		outline: none;
-	}
-
-	.text-input:focus {
-		box-shadow: inset 0 0 0 1px var(--color-focus-line), 0 0 0 3px var(--color-focus-halo);
-	}
 
 	.add-form {
 		display: flex;

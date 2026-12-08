@@ -539,6 +539,10 @@
 		goto(withParams(changes));
 	}
 
+	// Categories and "needs attention" come from smart sorting. Without it they
+	// always filter to nothing, so they only show when it's on (or in use).
+	const showSmartFilters = $derived(Boolean($currentPage.data.analysisOn) || Boolean(filters.category) || Boolean(filters.needs));
+
 	const rangeStart = $derived(
 		mailbox.total === 0 ? 0 : (mailbox.page - 1) * mailbox.pageSize + 1
 	);
@@ -573,9 +577,9 @@
 			<button type="button" class:active={filters.starredOnly} aria-pressed={filters.starredOnly} onclick={() => apply({ starred: filters.starredOnly ? null : '1' })} title="Starred"><Icon name="star-line" size={15} /><span class="filter-text">Starred</span></button>
 			<button type="button" class:active={filters.attachmentsOnly} aria-pressed={filters.attachmentsOnly} onclick={() => apply({ attachments: filters.attachmentsOnly ? null : '1' })} title="Attachments"><Icon name="attachment-2" size={15} /><span class="filter-text">Attachments</span></button>
 		</nav>
-		<label class="attention-filter"><Icon name="focus-3-line" size={15} /><select aria-label="Filter email attention" value={filters.needs ?? ''} onchange={(e)=>apply({needs:e.currentTarget.value || null})}>
+		{#if showSmartFilters}<label class="attention-filter"><Icon name="focus-3-line" size={15} /><select aria-label="Filter email attention" value={filters.needs ?? ''} onchange={(e)=>apply({needs:e.currentTarget.value || null})}>
 			<option value="">Any attention</option><option value="attention">Needs attention</option><option value="review">Review</option><option value="reply">Reply suggested</option><option value="deadline">Deadline mentioned</option>
-		</select><Icon name="arrow-down-s-line" size={14} /></label>
+		</select><Icon name="arrow-down-s-line" size={14} /></label>{/if}
 		{#if activeFilterCount}<button type="button" class="reset-filters" onclick={() => apply({ unread: null, starred: null, attachments: null, category: null, needs: null })} aria-label="Clear all filters"><Icon name="close-line" size={14} /><span>Reset</span></button>{/if}
 {/snippet}
 <AdvancedSearch bind:open={advancedOpen} query={filters.q} onSearch={(query) => { searchOpen = false; void goto(`/all${query ? `?q=${encodeURIComponent(query)}` : ''}`); }} />
@@ -775,7 +779,7 @@
 			</div>
 		{/if}
 		<div class="tab-main">
-			<MailCategories value={filters.category ?? ''} onChange={(category) => apply({ category })} />
+			{#if showSmartFilters}<MailCategories value={filters.category ?? ''} onChange={(category) => apply({ category })} />{:else}<span class="tab-spacer"></span>{/if}
 			<div class="tab-tools">
 				{@render filterControls()}
 				<span class="tool-divider"></span>
@@ -1103,6 +1107,7 @@
 	.mailbox { display: flex; flex-direction: column; min-height: 100%; }
 	.mailbox-head { position: sticky; top: 0; z-index: 20; background: var(--color-surface); }
 	.refine-bar { display: none; align-items: center; gap: 0.65rem; margin: 0 1.5rem; padding: 0.4rem 0 0.8rem; border-bottom: 1px solid var(--color-line); }
+	.tab-spacer { flex: 1; }
 	.attention-filter { display: flex; align-items: center; gap: 0.4rem; margin-left: auto; color: var(--color-text-secondary); font-size: 0.75rem; min-width: 0; }
 	.attention-filter select { appearance: none; background: transparent; color: var(--color-text-secondary); min-height: 2.25rem; padding: 0 0.15rem; max-width: 100%; min-width: 0; cursor: pointer; }
 	.attention-filter select option { background: var(--color-surface); color: var(--color-text); }
