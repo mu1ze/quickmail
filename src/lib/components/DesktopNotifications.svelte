@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/stores';
 	import Icon from '$lib/components/Icon.svelte';
 	import {
 		deletePushSubscription,
@@ -36,7 +37,7 @@
 		({
 			loading: 'Checking',
 			unsupported: 'Unsupported',
-			unconfigured: 'Setup required',
+			unconfigured: 'Not available',
 			denied: 'Blocked',
 			disabled: 'Off',
 			enabled: 'On',
@@ -143,7 +144,11 @@
 	{#if pushState === 'unconfigured'}
 		<p class="hint">
 			<Icon name="information-line" size={14} />
-			The server needs VAPID keys before desktop notifications can be enabled.
+			{#if $page.data.user?.is_admin}
+				For administrators: set the VAPID keys (VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY) on the server to turn this on.
+			{:else}
+				Desktop notifications aren't turned on for this mailbox yet. Ask your administrator if you'd like them.
+			{/if}
 		</p>
 	{:else if pushState === 'unsupported'}
 		<p class="hint">

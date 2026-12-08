@@ -51,9 +51,8 @@
 			<div class="brand-icon"><Logo size={48} /></div>
 			<h1>Reset password</h1>
 			<p class="auth-copy">
-				Set a new password for an existing account. Mail stays in place. First run
-				<code>bunx wrangler secret put PASSWORD_RESET_KEY</code> — that secret is the recovery key
-				below. No migration is needed.
+				Set a new password for your account. Your mail stays where it is. You'll need the
+				recovery key from your administrator.
 			</p>
 		</div>
 
@@ -99,11 +98,19 @@
 			</div>
 		</form>
 
+		<details class="admin-note">
+			<summary>For administrators</summary>
+			<p>The recovery key is the <code>PASSWORD_RESET_KEY</code> secret. Set it with <code>bunx wrangler secret put PASSWORD_RESET_KEY</code>.</p>
+		</details>
+
 		<p class="auth-alt"><a href="/login">Back to sign in</a></p>
 	</div>
 </div>
 
 <style>
+	.admin-note { margin-top: 1rem; font-size: 0.75rem; color: var(--color-text-secondary); }
+	.admin-note summary { cursor: pointer; }
+	.admin-note p { margin-top: 0.5rem; }
 	.auth-brand {
 		display: flex;
 		flex-direction: column;
