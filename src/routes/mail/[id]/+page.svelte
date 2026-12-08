@@ -366,6 +366,7 @@
 		const bcc = replyBcc;
 		const signatureId = selectedSignatureId;
 		const draftId = replyDraftId ?? undefined;
+		const sendId = crypto.randomUUID();
 		sending = true;
 		error = '';
 		queueMailSend({
@@ -382,7 +383,8 @@
 						attachments,
 						signatureId: data.signatures.length ? signatureId || null : undefined,
 						includeSignature: Boolean(signatureId),
-						draftId
+						draftId,
+						sendId
 					})
 				});
 				const body = await res.json();

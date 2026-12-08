@@ -197,6 +197,7 @@
 		sending = true;
 		error = '';
 		const payload = {
+			sendId: crypto.randomUUID(),
 			draftId: draftId ?? undefined,
 			fromAddressId,
 			to,
