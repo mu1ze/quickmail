@@ -328,14 +328,14 @@ quickmail inbox
 quickmail send --to someone@example.com --subject "Hi" --body "Hello"
 ```
 
-The same credentials drive an MCP server for Claude, Cursor, and other agents:
+For **Hermes or ChatGPT**, follow the [dedicated agent mailbox guide](docs/agent-mailbox.md). For other MCP clients, use the CLI server with a separate scoped key:
 
 ```json
 {
   "mcpServers": {
     "quickmail": {
-      "command": "bunx",
-      "args": ["quickmail", "mcp"],
+      "command": "bun",
+      "args": ["/absolute/path/to/quickmail/cli/main.ts", "mcp"],
       "env": {
         "QUICKMAIL_URL": "https://mail.example.com",
         "QUICKMAIL_TOKEN": "qm_live_…"
@@ -345,8 +345,7 @@ The same credentials drive an MCP server for Claude, Cursor, and other agents:
 }
 ```
 
-Tools: `list_threads`, `get_thread`, `search_mail`, `send_message`, `reply`,
-`list_attachments`.
+Tools cover mailbox identity, conversations, contacts, sender addresses, draft editing, sending, replies, attachment listing, mailbox actions, calendars and events.
 
 ## How inbound routing works
 
