@@ -140,7 +140,8 @@ export class QuickMailClient {
 
 	constructor(
 		url: string,
-		readonly token: string
+		readonly token: string,
+		private readonly redirect: RequestRedirect = 'follow'
 	) {
 		this.url = normalizeUrl(url);
 	}
@@ -153,7 +154,7 @@ export class QuickMailClient {
 			headers.set('content-type', 'application/json');
 		}
 
-		const res = await fetch(`${this.url}${path}`, { ...init, headers });
+		const res = await fetch(`${this.url}${path}`, { redirect: this.redirect, ...init, headers });
 		if (res.headers.get('content-type')?.includes('application/json')) {
 			const body = (await res.json()) as T & { error?: string };
 			if (!res.ok) {
@@ -190,8 +191,8 @@ export class QuickMailClient {
 		return this.request(`/api/calendar/events/${encodeURIComponent(id)}${suffix}`, { method: 'DELETE' });
 	}
 
-	async whoami(): Promise<User> {
-		const body = await this.request<{ user: User }>('/api/auth/me');
+	async whoami(init?: Pick<RequestInit, 'signal'>): Promise<User> {
+		const body = await this.request<{ user: User }>('/api/auth/me', init);
 		return body.user;
 	}
 
