@@ -9,6 +9,7 @@
 	},
 	"scripts": {
 		"dev": "vite dev",
+		"build:agent": "bun build cli/agent.ts --target bun --outfile build/quickmail/agent.mjs && cp plugins/quickmail/*.json build/quickmail/",
 		"build": "vite build && bun scripts/wrap-cloudflare-worker.mjs",
 		"preview": "bun run build && wrangler dev",
 		"setup": "node scripts/setup.mjs",

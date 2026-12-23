@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "quickmail": {
+      "type": "stdio",
+      "command": "bun",
+      "args": ["${PLUGIN_ROOT}/agent.mjs"],
+      "env": {
+        "QUICKMAIL_URL": "${QUICKMAIL_URL}",
+        "QUICKMAIL_AGENT_EMAIL": "${QUICKMAIL_AGENT_EMAIL}",
+        "QUICKMAIL_TOKEN": "${QUICKMAIL_TOKEN}"
+      }
+    }
+  }
+}

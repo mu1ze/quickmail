@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "quickmail",
+  "version": "1.0.0",
+  "description": "Use a dedicated QuickMail mailbox and calendar.",
+  "extensions": {
+    "com.nousresearch.hermes": {
+      "servers": { "quickmail": { "trust": "untrusted" } }
+    }
+  }
+}
