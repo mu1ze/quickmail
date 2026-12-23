@@ -1,0 +1,19 @@
+{
+  "name": "quickmail",
+  "version": "1.1.0",
+  "description": "Connect a dedicated QuickMail mailbox and manage mail and calendar in Codex.",
+  "mcpServers": "./.mcp.json",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "QuickMail",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "Connect my QuickMail mailbox"
+    ]
+  },
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "skills/connect-quickmail/SKILL.md"
+    }
+  }
+}

@@ -4,3 +4,4 @@
 scripts/check-template-clean.mjs export-ignore
 
 plugins/quickmail/agent.mjs linguist-generated=true
+plugins/quickmail-codex/agent.mjs linguist-generated=true

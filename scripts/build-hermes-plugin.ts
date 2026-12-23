@@ -27,7 +27,11 @@ try {
 		notices.push(name + '\n\n' + license);
 	}
 	await writeFile(join(output, 'LICENSES.txt'), notices.join('\n\n'));
-	if (output !== 'plugins/quickmail') {
+	if (output === 'plugins/quickmail') {
+		for (const file of ['agent.mjs', 'LICENSES.txt']) {
+			await copyFile(join(output, file), join('plugins/quickmail-codex', file));
+		}
+	} else {
 		for (const file of ['plugin.json', 'mcp.json']) {
 			await copyFile(join('plugins/quickmail', file), join(output, file));
 		}

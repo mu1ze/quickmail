@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "quickmail": {
+      "command": "bun",
+      "args": ["agent.mjs", "--codex"],
+      "cwd": "."
+    }
+  }
+}
