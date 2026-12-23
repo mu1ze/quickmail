@@ -9,7 +9,7 @@ Scopes are independent: `mail:read`, `mail:send`, `mail:draft`, `calendar:read`,
 | Method and path | Scope | Operation |
 | --- | --- | --- |
 | GET `/api/mail` | `mail:read` | List conversations. `view` is `inbox` (default), `starred`, `drafts`, `sent`, `later`, `all`, `spam`, or `trash`. Supports `q`, `page`, `unread=1`, `starred=1`, `attachments=1`, `label`, `category`, and `needs`. |
-| GET `/api/mail/:id` | `mail:read` | Read a conversation by thread or message ID. |
+| GET `/api/mail/:id` | `mail:read` | Read up to 20 messages using a message ID (latest_id from the list). If hasOlder is true, pass the earliest returned message ID as before. |
 | GET `/api/mail/:id/attachments/:attachmentId` | `mail:read` | Download an attachment. |
 | POST `/api/mail` | `mail:send` | Send a new message. |
 | POST `/api/mail/:id` | `mail:send` | Reply to a message. |
