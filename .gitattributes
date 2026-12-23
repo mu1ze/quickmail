@@ -2,3 +2,5 @@
 .github            export-ignore
 .gitattributes     export-ignore
 scripts/check-template-clean.mjs export-ignore
+
+plugins/quickmail/agent.mjs linguist-generated=true
