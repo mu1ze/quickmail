@@ -1,6 +1,6 @@
 # Give an agent its own QuickMail mailbox
 
-Use a separate QuickMail user for each agent that needs private mail and calendars. A sender alias shares the underlying mailbox. Both integrations use the [existing bearer API](api.md) and require no additional web service.
+Use a separate QuickMail user for each agent that needs private mail and calendars. A sender alias shares the underlying mailbox. The integrations use the [existing bearer API](api.md).
 
 ## Create the mailbox and key
 
@@ -38,6 +38,21 @@ QUICKMAIL_TOKEN=REPLACE_WITH_AGENT_KEY
 
 Run `hermes plugins enable quickmail` and start a new session. The plugin verifies the primary email and rejects admin users before exposing tools. It never loads your saved QuickMail CLI login. The manifest requests per-tool approval through Hermes' untrusted setting. Keep approvals enabled. Unattended runs can fail when nobody can approve.
 
+## Codex Plugins
+
+In **Codex → Plugins**, add the QuickMail GitHub repository as a marketplace and install **QuickMail**. The Codex and Hermes packages live in separate directories in the same repository.
+
+While testing this branch, you can select it with the Codex CLI:
+
+```sh
+codex plugin marketplace add mu1ze/quickmail --ref quickmail-agent-integrations
+codex plugin add quickmail@quickmail
+```
+
+With Bun on your local Codex process's PATH, start a session and choose **Connect my QuickMail mailbox** or ask Codex to connect QuickMail. The setup tool opens a browser form through Codex when URL prompts are supported, and provides a clickable link when needed.
+
+Enter your QuickMail URL, the dedicated mailbox email and its scoped API key. The form verifies the identity before saving the connection in a private file on the computer running Codex. It expires after five minutes. Use the form from a browser on that same computer. After connecting, return to Codex and ask it to check the mailbox identity. Run the setup again to change the saved mailbox or rotate the key.
+
 ## ChatGPT
 
 Use a **private custom GPT** with Actions and a publicly reachable HTTPS QuickMail instance. In the GPT editor, Actions accepts an OpenAPI schema. From a checkout, run `bun install --frozen-lockfile`, then generate the schema for your own QuickMail origin. The file contains no key.
@@ -65,6 +80,6 @@ Suggested standing instructions for either client:
 
 Use `list_threads` with `q` to search and `latest_id` to read a thread. Sending a saved draft requires the full message, including attachments, plus `draftId` for cleanup. For recurring events use `eventId` and an explicit scope. The tools cover calendar CRUD, subscriptions, refresh, import and event CRUD. Invitation responses and calendar settings still require the web app. The integrations omit admin and whole-mailbox actions.
 
-## Updating the Hermes package
+## Updating the plugin packages
 
-After changing the MCP implementation, run `bun install --frozen-lockfile` and `bun run build:agent plugins/quickmail` with Bun 1.3.14. Commit the generated bundle and its license notices with the implementation so GitHub installs include the updated server.
+After changing the MCP implementation, run `bun install --frozen-lockfile` and `bun run build:agent plugins/quickmail` with Bun 1.3.14. Commit the generated bundles and license notices so both repository installs include the updated server.

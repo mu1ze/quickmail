@@ -328,7 +328,7 @@ quickmail inbox
 quickmail send --to someone@example.com --subject "Hi" --body "Hello"
 ```
 
-For **Hermes or ChatGPT**, follow the [dedicated agent mailbox guide](docs/agent-mailbox.md). For other MCP clients, use the CLI server with a separate scoped key:
+For **Hermes, Codex Plugins, or a custom GPT**, follow the [dedicated agent mailbox guide](docs/agent-mailbox.md). For other MCP clients, use the CLI server with a separate scoped key:
 
 ```json
 {
