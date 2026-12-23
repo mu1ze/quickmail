@@ -299,12 +299,17 @@ curl https://your-worker/api/mail \
 ```
 
 `GET /api/mail?view=inbox` lists conversations. Keys are scoped (`mail:read`,
-`mail:send`, `mail:draft`, admin) and only the SHA-256 hash is stored — the raw value is
+`mail:send`, `mail:draft`, `calendar:read`, `calendar:write`, `admin`) and only the SHA-256 hash is stored — the raw value is
 shown once. Revoking a key takes effect immediately.
 
 `mail:draft` is for agents that prepare mail for a human to review: it can
 create, update and delete drafts (`POST /api/drafts`, `DELETE /api/drafts/:id`)
-and nothing else — it cannot send, read the mailbox or manage keys.
+and list sending addresses; it cannot send, read the mailbox or manage keys.
+
+Calendar read keys can list calendars and events. Calendar write keys can also
+create, change, delete and import events and calendars, and event changes can
+email guests. See the [API reference](docs/api.md) for endpoints, permissions,
+and examples. For agent setup, see the [agent mailbox guide](docs/agent-mailbox.md).
 
 ## Multiple signed-in accounts
 
